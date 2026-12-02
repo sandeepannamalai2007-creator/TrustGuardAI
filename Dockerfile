@@ -3,7 +3,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1: Build & Dependencies Compiler Stage
 # -----------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.11-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
@@ -23,20 +23,22 @@ RUN pip install --no-cache-dir --prefix=/install -r /build/requirements.txt
 # -----------------------------------------------------------------------------
 # Stage 2: Final Lean Production Runtime Stage
 # -----------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver).
 # `apt-get upgrade` pulls in Debian security fixes released after the base image was built.
-# Python 3.12+ images no longer ship setuptools, whose 3.11 bundled copy failed the Trivy gate.
+# pip/setuptools/wheel are only needed to build, and their vendored copies (jaraco.context,
+# pip's pkg_resources from setuptools 70.3.0) fail the Trivy gate, so they are removed here.
 RUN apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip
+    && python -m pip uninstall -y pip setuptools wheel \
+    && rm -rf /usr/local/lib/python3.11/ensurepip
 
 # Copy compiled Python packages from builder stage
 COPY --from=builder /install /usr/local
