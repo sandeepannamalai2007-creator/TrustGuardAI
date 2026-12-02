@@ -56,7 +56,7 @@ export function hideStepUpModal() {
     if (modal) modal.style.display = "none";
 }
 
-export function initStepUpModal(getSessionId, getAccessToken) {
+export function initStepUpModal(getSessionId, getAccessToken, onLocked = () => {}) {
     const verifyStepUpBtn = document.getElementById("verifyStepUpBtn");
     const stepUpPinInput = document.getElementById("stepUpPinInput");
     const stepUpErrorMsg = document.getElementById("stepUpErrorMsg");
@@ -80,6 +80,7 @@ export function initStepUpModal(getSessionId, getAccessToken) {
         } catch (error) {
             if (stepUpErrorMsg) stepUpErrorMsg.textContent = "❌ " + error.message;
             logTelemetry("Step-Up verification failed: " + error.message, "danger");
+            if (error.status === 423) { hideStepUpModal(); onLocked(); }   // too many wrong attempts
         }
     });
 }

@@ -141,7 +141,7 @@ export function initPhraseEnrollment(getSessionId, getAccessToken) {
 // -----------------------------------------------------------------------
 // Step-up by typing the phrase
 // -----------------------------------------------------------------------
-export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess) {
+export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess, onLocked = () => {}) {
     const input = document.getElementById("stepUpPhraseInput");
     const msg = document.getElementById("stepUpErrorMsg");
     if (!input) return;
@@ -159,6 +159,7 @@ export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess) {
             } catch (err) {
                 if (msg) msg.textContent = "❌ " + err.message;
                 logTelemetry("Step-Up typing verification failed: " + err.message, "danger");
+                if (err.status === 423) onLocked();   // too many wrong attempts
             }
         },
     });

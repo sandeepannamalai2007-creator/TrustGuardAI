@@ -4,14 +4,36 @@ This document describes the REST API endpoints provided by the TrustGuard AI bac
 
 Interactive OpenAPI/Swagger documentation is available at: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
-## `POST /session/start`
-Starts a new continuous authentication session.
+## `POST /auth/register`
+Creates an account. Passwords and PINs are stored only as salted scrypt hashes.
 
 **Request Schema:**
 ```json
 {
-  "user_id": "string",
-  "demo_mode": true
+  "user_id": "sandeep_01",
+  "password": "at least 8 characters",
+  "step_up_pin": "4-8 digits"
+}
+```
+`user_id` must be 2–50 letters, digits, `.`, `_` or `-`, and the password must differ from it.
+
+**Response (201):** `{"status": "created", "user_id": "sandeep_01"}`
+
+**Error Codes:**
+- `409 Conflict` — User ID already taken. A user ID created before sign-in existed, with no password yet, can be claimed once.
+- `422 Unprocessable Entity` — Invalid user ID, password or PIN format.
+- `429 Too Many Requests` — Rate limit (`RATE_LIMIT_AUTH`).
+
+## `POST /session/start`
+Signs in and starts a continuous authentication session.
+
+**Request Schema:**
+```json
+{
+  "user_id": "sandeep_01",
+  "password": "...",
+  "demo_mode": true,
+  "admin_pin": "optional: issues an admin-scoped token"
 }
 ```
 
@@ -19,14 +41,15 @@ Starts a new continuous authentication session.
 ```json
 {
   "session_id": "string (UUID)",
-  "status": "active"
+  "status": "active",
+  "message": "Session started successfully",
+  "access_token": "JWT",
+  "token_type": "bearer"
 }
 ```
 
-**Example:**
-```bash
-curl -X POST http://127.0.0.1:8000/session/start
-```
+**Error Codes:**
+- `401 Unauthorized` — `"Invalid user ID or password"`. The message and response time are the same whether or not the user exists.
 
 ## `POST /session/features`
 Submits one window of behavioural telemetry (the browser's last ~20 keystrokes) for continuous verification.
@@ -104,7 +127,7 @@ Returns the health status of the API.
 ---
 
 ## `POST /session/step-up/verify`
-Step-up re-authentication. Send **either** one attempt at the user's typing-signature phrase (verified against their personal template) **or** the step-up PIN. Resets the session to `NORMAL` on success.
+Step-up re-authentication. Send **either** one attempt at the user's typing-signature phrase (verified against their personal template) **or** the user's own step-up PIN (set at registration). Resets the session to `NORMAL` on success. After 5 failed attempts the session is `LOCKED`, and only an administrator can unlock it.
 
 **Request Schema:**
 ```json
@@ -126,7 +149,8 @@ Step-up re-authentication. Send **either** one attempt at the user's typing-sign
 ```
 
 **Error Codes:**
-- `401 Unauthorized` — Typing signature did not match, or invalid PIN.
+- `401 Unauthorized` — Typing signature did not match, or wrong PIN.
+- `423 Locked` — The session is locked (5 failed attempts, or escalated by the state machine). An administrator must unlock it.
 - `409 Conflict` — `phrase_attempt` sent but the user has no typing signature enrolled.
 - `422 Unprocessable Entity` — Neither field sent, or the attempt does not spell the phrase / has implausible timings.
 

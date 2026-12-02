@@ -74,12 +74,13 @@ The same feature definitions are used for training and live inference (`ml/featu
 - 🔏 **Typing-signature enrollment and behavioural step-up**, with a PIN fallback.
 - 🚨 **Security state machine** with hysteresis and step-up re-authentication.
 - 🤖 **Bot detection** for zero-variance and low-entropy timing.
+- 🔑 **Accounts:** password sign-in and a personal step-up PIN, hashed with scrypt.
 - 🔐 **Session-scoped JWTs.** Every request checks that the token's user and session match.
 - 📋 **Tamper-evident audit log.** Events are linked with a SHA-256 hash chain, and there's a verification endpoint.
 - 📊 **Prometheus metrics**, structured JSON logs, request correlation IDs, rate limiting.
 - 🐳 **Docker setup:** non-root runtime user, Postgres and Redis via Compose, Alembic migrations on startup.
 - 🧪 **CI:**
-  - 66 Python tests and 6 frontend tests
+  - 72 Python tests and 6 frontend tests
   - Ruff linting, pip-audit, Gitleaks and Trivy
   - a Docker smoke test
 
@@ -130,10 +131,10 @@ python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
 
 Serve `frontend/` with any static server on port 5500 (for example VS Code Live Server, or `python -m http.server 5500` inside `frontend/`) and open `http://127.0.0.1:5500/index.html`. Then:
 
-1. **Start Session** and type normally in the workstation box for about 30 seconds. The first 5 windows build your baseline.
+1. Click **Create account** (user ID, password, step-up PIN), then **Start Session**. Type normally in the workstation box for about 30 seconds; the first 5 windows build your baseline.
 2. In **Typing Signature**, type `trustguard` 15 times to enroll your phrase template.
 3. Let someone else type, or use the **Erratic Attacker** / **Script Bot** simulator, and watch the trust score and state react.
-4. When the step-up dialog appears, type your phrase to restore the session.
+4. When the step-up dialog appears, type your phrase (or enter your PIN) to restore the session.
 
 **Tests, lint and benchmark:**
 
@@ -152,9 +153,15 @@ python ml/benchmark.py                      # regenerates the results above
 
 TrustGuard stores timing statistics and per-user templates, never the text you type. The phrase template contains only the timing of the fixed phrase `trustguard`. A production deployment still needs consent, data minimisation, retention limits and encryption at rest. See [`docs/PRIVACY_AND_DATA_HANDLING.md`](docs/PRIVACY_AND_DATA_HANDLING.md) and [`SECURITY.md`](SECURITY.md).
 
-**Known gaps** (planned next):
-- `/session/start` trusts the `user_id` it is given, because there is no password login yet.
-- The step-up PIN is shared rather than per user.
+**Accounts:**
+- Users sign in with a password, and each user has a personal step-up PIN. Both are stored only as salted scrypt hashes.
+- A wrong password and an unknown user get the same error after the same delay, so attackers can't check which user IDs exist.
+- Five wrong step-up answers lock the session until an administrator unlocks it.
+
+**Known gaps:**
+- Administrators still share one admin PIN.
+- There is no password reset.
+- Failed logins are rate-limited per IP address, not per account.
 
 ## ⚠️ Limitations
 

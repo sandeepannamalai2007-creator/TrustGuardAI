@@ -10,8 +10,9 @@ TrustGuard AI enforces a strict separation between end-user biometric re-authent
 
 | Role / Feature | Credential | Environment Variable | Default (Dev) | Description |
 |---|---|---|---|---|
+| **Sign-in** | User ID + password (scrypt hash per user) | — | — | `/auth/register` creates the account; `/session/start` checks the password with a generic error and equal timing for unknown users |
 | **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start`, required in `Authorization` header for `/session/features` |
-| **Step-Up Challenge** | User Re-Auth PIN | `TRUSTGUARD_STEP_UP_PIN` | `9999` | Restores workstation status from `SUSPICIOUS`/`HIGH_RISK` back to `NORMAL` |
+| **Step-Up Challenge** | Typing-signature phrase, or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; 5 failed attempts lock the session |
 | **Admin Controls & Audit** | Admin Security PIN | `TRUSTGUARD_ADMIN_PIN` | `1234` | Unlocks raw database audit ledger, force lock/unlock, and CSV compliance export |
 
 ### Startup Security Warnings
