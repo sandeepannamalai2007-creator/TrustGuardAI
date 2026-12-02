@@ -28,11 +28,15 @@ FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver).
+# `apt-get upgrade` pulls in Debian security fixes released after the base image was built,
+# and upgrading pip/setuptools replaces vendored packages with known CVEs (e.g. jaraco.context).
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --upgrade pip setuptools
 
 # Copy compiled Python packages from builder stage
 COPY --from=builder /install /usr/local
