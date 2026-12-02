@@ -37,8 +37,7 @@ RUN apt-get update && apt-get upgrade -y \
     libpq5 \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir --upgrade pip setuptools \
-    && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/*.whl \
-    && find / -xdev -iname 'setuptools-*' -not -path '/proc/*' 2>/dev/null
+    && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/*.whl
 
 # Copy compiled Python packages from builder stage
 COPY --from=builder /install /usr/local
@@ -57,7 +56,8 @@ COPY --chown=trustguard:trustguard alembic /app/alembic
 COPY --chown=trustguard:trustguard alembic.ini /app/alembic.ini
 COPY --chown=trustguard:trustguard docker-entrypoint.sh /app/docker-entrypoint.sh
 
-RUN chmod +x /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh \
+    && (grep -rIl --include=METADATA --include=PKG-INFO -E "^Name: setuptools" / 2>/dev/null | xargs -r grep -H "^Version:" ; find / -xdev \( -iname "setuptools*" -o -iname "*.whl" -o -iname "*.egg" \) -not -path "/proc/*" -maxdepth 8 2>/dev/null | grep -v "site-packages/setuptools/" ) || true
 
 # Container Healthcheck using /live probe
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
