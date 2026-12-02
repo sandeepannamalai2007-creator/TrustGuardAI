@@ -7,7 +7,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SQLite_DB_PATH = os.path.abspath(os.path.join(BASE_DIR, "..", "trustguard.db"))
+SQLite_DB_PATH = os.environ.get("TRUSTGUARD_SQLITE_PATH") or os.path.abspath(os.path.join(BASE_DIR, "..", "trustguard.db"))
 
 # Fetch Database URL from Environment Variable (e.g. set in production)
 # Fallback to local SQLite if not configured
