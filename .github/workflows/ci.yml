@@ -102,7 +102,7 @@ jobs:
 
     - name: Verify Non-Root User Execution
       run: |
-        USER_ID=$(docker run --rm trustguard-api:latest whoami)
+        USER_ID=$(docker run --rm --entrypoint whoami trustguard-api:latest)
         echo "Container user: $USER_ID"
         if [ "$USER_ID" = "root" ]; then
           echo "FAIL: Container is running as root!"
