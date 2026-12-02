@@ -107,6 +107,33 @@ class Bench:
         }
 
 
+def adaptive_phrase(b: Bench, extra: int, n_enroll: int = 15, cap: int = 60, threshold: float = 50.0):
+    """Production phrase template that also learns from accepted attempts.
+
+    Enroll on n_enroll attempts, then feed the subject's next `extra` attempts (same
+    early sessions) through the verifier; accepted ones are added and the template
+    is refitted (keeping the newest `cap`). Tested on later sessions, held-out subjects.
+    """
+    far, frr = [], []
+    for s in b.subjects[25:]:
+        r = b.rows[s]
+        samples = list(b.phrase[r[:n_enroll]])
+        t = verifier.fit(samples, margin=verifier.PHRASE_MARGIN)
+        for x in b.phrase[r[n_enroll:n_enroll + extra]]:
+            if verifier.similarity(t, x) >= threshold:
+                samples = (samples + [x])[-cap:]
+                t = verifier.fit(samples, margin=verifier.PHRASE_MARGIN)
+        _, genuine, impostor = b.split(b.phrase, s)
+        frr.append(np.mean(verifier.similarity_many(t, genuine) < threshold))
+        far.append(np.mean(verifier.similarity_many(t, impostor) >= threshold))
+    return {
+        "enrollment_samples": n_enroll,
+        "later_attempts": extra,
+        "far_percent": round(100 * float(np.mean(far)), 1),
+        "frr_percent": round(100 * float(np.mean(frr)), 1),
+    }
+
+
 def scaled_manhattan(enroll):
     t = verifier.fit(enroll)
     return lambda X: verifier.similarity_many(t, X)
@@ -175,7 +202,10 @@ def main():
         "phrase": [b.operating_point(b.phrase, n, verifier.PHRASE_MARGIN) for n in (10, 15, 20, 50, 200)],
         "window": [b.operating_point(b.window, n, verifier.WINDOW_MARGIN) for n in (10, 15, 20, 50, 200)],
     }
-    for kind, rows in operating.items():
+    operating["phrase_adaptive"] = [adaptive_phrase(b, extra) for extra in (0, 20, 50, 185)]
+    for r in operating["phrase_adaptive"]:
+        print(f"adaptive phrase, 15 enroll + {r['later_attempts']:>3} attempts: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
+    for kind, rows in list(operating.items())[:2]:
         for r in rows:
             print(f"threshold 50, {kind:<6} n={r['enrollment_samples']:>3}: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
 

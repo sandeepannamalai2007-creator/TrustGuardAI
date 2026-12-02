@@ -1,0 +1,159 @@
+"""Administrator endpoints: trust-log history, force lock/unlock, CSV export, audit and retention."""
+import logging
+
+import crud
+from api_models import OverrideLockRequest, OverrideUnlockRequest
+from audit_service import record_audit_event, verify_audit_log_chain
+from auth import verify_admin_token
+from config import settings
+from database import get_db
+from deps import admin_pin_ok, client_ip
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from metrics import metrics_collector
+from rate_limit import limiter
+from retention import enforce_data_retention_policy
+from session_manager import get_session, save_session
+from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["admin"])
+
+
+def _require_admin_pin(db: Session, pin: str | None, actor: str, action: str, target: str, ip: str, what: str):
+    """Admin actions need both an admin token and the admin PIN; failures are audit-logged."""
+    if not admin_pin_ok(pin):
+        record_audit_event(db=db, actor=actor, action=action, target=target, result="FAILURE",
+                           details=f"Invalid Admin PIN during {what}.", ip_address=ip)
+        raise HTTPException(status_code=403, detail="Invalid Admin Security PIN")
+
+
+def _log_rows(logs):
+    return [
+        {
+            "timestamp": log.timestamp.isoformat() if log.timestamp else "",
+            "student_id": student_id,
+            "session_id": log.session_id,
+            "trust_score": log.trust_score,
+            "decision_score": log.decision_score,
+            "avg_dwell": log.avg_dwell,
+            "avg_flight": log.avg_flight,
+            "typing_speed": log.typing_speed,
+        }
+        for log, student_id in logs
+    ]
+
+
+@router.get("/session/history")
+@limiter.limit(settings.RATE_LIMIT_HISTORY)
+def get_session_history(
+    request: Request,
+    x_admin_pin: str = Header(None),
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Latest 50 trust-log entries (admin token + X-Admin-PIN header)."""
+    if not admin_pin_ok(x_admin_pin):
+        raise HTTPException(status_code=403, detail="Invalid Admin Security PIN")
+    return _log_rows(crud.get_security_audit_logs(db, limit=50))
+
+
+@router.post("/session/override/lock")
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def override_lock(
+    request: Request,
+    payload: OverrideLockRequest,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Force a session into LOCKED."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, payload.admin_pin, actor, "admin_override", payload.session_id, ip, "force lock attempt")
+
+    session = get_session(payload.session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Invalid Session ID")
+    session["security_state"] = "LOCKED"
+    save_session(payload.session_id, session)
+
+    record_audit_event(db=db, actor=actor, action="session_lock", target=payload.session_id, result="SUCCESS",
+                       details="Session forcibly locked by administrator.", ip_address=ip)
+    metrics_collector.record_session_lock()
+    metrics_collector.record_admin_override()
+    logger.warning(f"[ADMIN OVERRIDE] Session {payload.session_id} forcibly LOCKED by administrator.")
+    return {"status": "locked", "message": "Workstation forcibly locked by administrator.", "security_state": "LOCKED"}
+
+
+@router.post("/session/override/unlock")
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def override_unlock(
+    request: Request,
+    payload: OverrideUnlockRequest,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Clear a lock and return the session to NORMAL."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, payload.admin_pin, actor, "admin_override", payload.session_id, ip, "emergency unlock attempt")
+
+    session = get_session(payload.session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Invalid Session ID")
+    session.update(security_state="NORMAL", low_trust_count=0, high_trust_count=0,
+                   step_up_completed=True, step_up_failures=0)
+    save_session(payload.session_id, session)
+
+    record_audit_event(db=db, actor=actor, action="session_unlock", target=payload.session_id, result="SUCCESS",
+                       details="Session emergency unlock granted by administrator.", ip_address=ip)
+    metrics_collector.record_admin_override()
+    logger.info(f"[ADMIN OVERRIDE] Session {payload.session_id} unlocked by administrator.")
+    return {"status": "success", "message": "Workstation lock cleared by administrator.", "security_state": "NORMAL"}
+
+
+@router.get("/session/export/csv")
+@limiter.limit(settings.RATE_LIMIT_EXPORT)
+def export_csv_report(
+    request: Request,
+    x_admin_pin: str = Header(None),
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Latest 200 trust-log entries as CSV."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, x_admin_pin, actor, "export_generated", "audit_report.csv", ip, "CSV export")
+
+    logs = crud.get_security_audit_logs(db, limit=200)
+    record_audit_event(db=db, actor=actor, action="export_generated", target="audit_report.csv", result="SUCCESS",
+                       details=f"Exported {len(logs)} audit log records.", ip_address=ip)
+
+    lines = ["Timestamp,Student_ID,Session_ID,Trust_Score,Decision_Score,Avg_Dwell_ms,Avg_Flight_ms,Typing_Speed_cps"]
+    for log, student_id in logs:
+        ts = log.timestamp.isoformat() if log.timestamp else ""
+        lines.append(f"{ts},{student_id},{log.session_id},{log.trust_score:.1f},{log.decision_score:.3f},"
+                     f"{log.avg_dwell:.2f},{log.avg_flight:.2f},{log.typing_speed:.2f}")
+    return Response(
+        content="\n".join(lines),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="trustguard_audit_report.csv"'},
+    )
+
+
+@router.get("/admin/audit/verify")
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def verify_audit_chain_integrity(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Recompute the SHA-256 hash chain over all audit events and report any break."""
+    return verify_audit_log_chain(db)
+
+
+@router.post("/admin/retention/clean")
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def trigger_data_retention_cleanup(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Delete enrollment buffers and trust logs older than the retention period."""
+    return enforce_data_retention_policy(db)
