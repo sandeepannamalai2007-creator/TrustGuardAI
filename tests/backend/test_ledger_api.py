@@ -1,6 +1,5 @@
+from config import settings
 from testing_utils import start_session
-
-from backend.config import settings
 
 
 def test_secure_ledger_api(client):

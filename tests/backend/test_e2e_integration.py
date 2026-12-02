@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
+from main import app, settings
 from testing_utils import TEST_PIN, start_session
-
-from backend.main import app, settings
 
 client = TestClient(app)
 

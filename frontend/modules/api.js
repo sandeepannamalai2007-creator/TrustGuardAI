@@ -4,7 +4,21 @@
 // lifecycle (start), step-up verification, admin login, and admin actions.
 // ============================================================
 
-export const API_URL = "http://127.0.0.1:8000";
+/**
+ * Where the API lives:
+ *  - window.TRUSTGUARD_API_URL, if a deployment sets it (e.g. a static host in front of a separate API);
+ *  - the local API (127.0.0.1:8000) when the page is opened from a dev server or a file;
+ *  - otherwise the same origin, because the API serves this dashboard itself at /app/.
+ */
+function resolveApiUrl() {
+    if (typeof window === "undefined") return "http://127.0.0.1:8000";   // Node (unit tests)
+    if (window.TRUSTGUARD_API_URL) return window.TRUSTGUARD_API_URL.replace(/\/$/, "");
+    const { protocol, port, origin } = window.location;
+    if (protocol === "file:" || ["5500", "5501"].includes(port)) return "http://127.0.0.1:8000";
+    return origin;
+}
+
+export const API_URL = resolveApiUrl();
 
 let adminAccessToken = null;
 

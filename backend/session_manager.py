@@ -3,7 +3,7 @@ import logging
 import os
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def create_session(user_id: str, demo_mode: bool):
         "session_id": session_id,
         "user_id": user_id,
         "status": "enrolling",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "demo_mode": demo_mode,
         "trust_score": 100,
         "features": [],
@@ -91,7 +91,7 @@ def get_session(session_id: str):
         data_str, expires_str = row
         expires_at = datetime.fromisoformat(expires_str)
         # Handle both naive and timezone-aware datetimes safely
-        now_dt = datetime.now(timezone.utc)
+        now_dt = datetime.now(UTC)
 
 
         if now_dt < expires_at:
@@ -111,7 +111,7 @@ def save_session(session_id: str, session: dict):
             logger.debug(f"Redis fallback: {e}")
 
     # SQLite Save
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=TTL_SECONDS)
+    expires_at = datetime.now(UTC) + timedelta(seconds=TTL_SECONDS)
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute("""
@@ -148,7 +148,7 @@ def prune_expired_sessions():
     
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM sessions WHERE expires_at < ?", (datetime.now(timezone.utc).isoformat(),))
+    cursor.execute("DELETE FROM sessions WHERE expires_at < ?", (datetime.now(UTC).isoformat(),))
     deleted_count = cursor.rowcount
     conn.commit()
     conn.close()

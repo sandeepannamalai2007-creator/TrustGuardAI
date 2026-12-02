@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from db_models import EnrollmentBuffer, TrustLog
 from logging_config import log_security_event
@@ -14,7 +14,7 @@ def enforce_data_retention_policy(db: Session) -> dict:
     Automated data retention and privacy cleanup service.
     Prunes expired raw biometric enrollment buffers and granular trust logs.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # 1. Prune raw biometric enrollment telemetry older than RETENTION_ENROLLMENT_DAYS
     enrollment_cutoff = now - timedelta(days=RETENTION_ENROLLMENT_DAYS)

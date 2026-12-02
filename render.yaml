@@ -1,0 +1,20 @@
+# One-click live demo on Render (free plan): https://render.com/deploy
+# The API serves the dashboard at /app/, so this single service is the whole demo.
+#
+# Demo mode keeps sessions and accounts in SQLite inside the container: data resets
+# whenever the service restarts or redeploys, and the free plan sleeps after ~15
+# idle minutes (the first request then takes ~1 minute). For a real deployment use
+# docker-compose.yml (PostgreSQL + Redis, TRUSTGUARD_ENV=production).
+services:
+  - type: web
+    name: trustguard-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /live
+    envVars:
+      - key: TRUSTGUARD_ENV
+        value: demo
+      - key: TRUSTGUARD_JWT_SECRET
+        generateValue: true
+      - key: TRUSTGUARD_ADMIN_PIN
+        sync: false   # Render asks you for this when you create the service

@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 MIN_TRUST_SCORE = 70.0
 MIN_SIMILARITY_SCORE = 60.0
 MIN_TRUSTED_OBSERVATIONS = 3
+# Number of usable windows that make up the initial baseline.
+ENROLLMENT_WINDOWS = 5
 
 
 def update_student_profile(
@@ -31,14 +33,14 @@ def update_student_profile(
 
     """
     Updates the user's behavioral profile baseline or accumulates pre-profile enrollment buffer samples.
-    - Enrollment Samples (is_enrollment_sample=True or profile is None): Collected in EnrollmentBuffer (N < 5)
+    - Enrollment samples (is_enrollment_sample=True or no profile yet): collected in EnrollmentBuffer until ENROLLMENT_WINDOWS
     - Active Adaptation (profile exists): Enforces strict multi-factor poisoning shields & 10% max drift cap.
 
     ``features`` is the full API feature payload; its 7D window vector is what the
     per-user verifier is built from (see profile_matcher.compare_with_profile).
     """
     vector = window_vector(features).tolist() if features else None
-    # Quality Control Check (Point 2): Reject invalid or bot-like timing samples during enrollment
+    # Reject implausible or bot-like timing so it never becomes part of the baseline
     if avg_dwell_time <= 30.0 or avg_dwell_time > 500.0 or avg_flight_time <= 10.0 or avg_flight_time > 800.0:
         logger.info(f"[ENROLLMENT REJECT] Rejected low-quality/bot timing sample during enrollment (dwell={avg_dwell_time:.1f}ms, flight={avg_flight_time:.1f}ms)")
         return None
@@ -47,7 +49,7 @@ def update_student_profile(
 
     if profile is None or is_enrollment_sample:
 
-        # Collect sample into temporary pre-profile enrollment buffer (Item 1)
+        # Collect the window in the enrollment buffer until there are enough to build the profile
         crud.add_enrollment_sample_to_buffer(
             db=db,
             student_id=student_id,
@@ -60,19 +62,20 @@ def update_student_profile(
         samples = crud.get_enrollment_buffer_samples(db, student_id)
         cnt = len(samples)
 
-        if cnt < 5:
-            logger.info(f"[ENROLLMENT BUFFER] Collected sample {cnt}/5 for student {student_id}. No official profile created yet.")
+        if cnt < ENROLLMENT_WINDOWS:
+            logger.info(f"[ENROLLMENT BUFFER] Collected sample {cnt}/{ENROLLMENT_WINDOWS} for student {student_id}.")
             class TransientEnrollmentProgress:
                 enrollment_status = "ENROLLING"
                 enrollment_count = cnt
                 sample_count = cnt
             return TransientEnrollmentProgress()
 
-        # 5 valid samples collected in buffer! Calculate final mean baseline μ and create official profile
-        mean_dwell = float(sum(s.avg_dwell_time for s in samples) / 5.0)
-        mean_flight = float(sum(s.avg_flight_time for s in samples) / 5.0)
-        mean_speed = float(sum(s.typing_speed for s in samples) / 5.0)
-        mean_mouse = float(sum(s.mouse_velocity for s in samples) / 5.0)
+        # Enough windows collected: create the profile from their mean and keep the vectors.
+        n = float(len(samples))
+        mean_dwell = float(sum(s.avg_dwell_time for s in samples) / n)
+        mean_flight = float(sum(s.avg_flight_time for s in samples) / n)
+        mean_speed = float(sum(s.typing_speed for s in samples) / n)
+        mean_mouse = float(sum(s.mouse_velocity for s in samples) / n)
 
         baseline = [json.loads(s.feature_vector) for s in samples if s.feature_vector]
         crud.clear_enrollment_buffer(db, student_id)

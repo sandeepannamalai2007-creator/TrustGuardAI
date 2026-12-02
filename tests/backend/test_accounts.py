@@ -73,3 +73,27 @@ def test_repeated_wrong_step_up_locks_the_workstation(client):
     app.state.limiter.reset()   # (the 5/minute rate limit would otherwise answer 429 first)
     r = client.post("/session/step-up/verify", json={"session_id": sid, "pin": TEST_PIN}, headers=h)
     assert r.status_code == 423
+
+
+def test_account_locks_after_repeated_wrong_passwords(client, db_session):
+    register(client, "lena")
+    from main import app
+    codes = []
+    for _ in range(5):
+        app.state.limiter.reset()  # isolate the per-account lock from the per-IP rate limit
+        codes.append(_login(client, "lena", "wrong-password-x").status_code)
+    assert codes == [401] * 5
+
+    app.state.limiter.reset()
+    locked = _login(client, "lena")          # even the right password is refused while locked
+    assert locked.status_code == 429
+    assert "Try again in" in locked.json()["detail"]
+
+    # once the lock expires, the right password works and the counter resets
+    student = crud.get_student(db_session, "lena")
+    student.locked_until = None
+    db_session.commit()
+    app.state.limiter.reset()
+    assert _login(client, "lena").status_code == 200
+    db_session.refresh(student)
+    assert student.failed_logins == 0

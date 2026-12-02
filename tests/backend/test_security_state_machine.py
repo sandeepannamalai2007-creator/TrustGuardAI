@@ -1,4 +1,4 @@
-from backend.trust_engine import update_security_state
+from trust_engine import update_security_state
 
 
 def test_update_security_state_immediate_lock():

@@ -1,7 +1,7 @@
 """
 ml/test_poisoning.py
 
-Adversarial Training-Data Poisoning Resilience Simulation (Item 12).
+Adversarial training-data poisoning resilience simulation.
 Evaluates TrustGuard AI's resilience against 0%, 5%, 10%, 20%, and 30% adversarial sample injection.
 """
 

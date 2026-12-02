@@ -1,15 +1,10 @@
-import os
-import sys
-
-from testing_utils import TEST_PIN, start_session
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config import settings
 from database import SessionLocal
 from fastapi.testclient import TestClient
 from main import app
 from profile_matcher import compute_adaptive_threshold
+from testing_utils import TEST_PIN, start_session
 
 client = TestClient(app)
 

@@ -104,3 +104,26 @@ def test_cannot_enroll_for_another_session(client):
     _, h_b = _start(client, "bob")
     r = _enroll(client, sid_a, h_b, _typist(1))
     assert r.status_code == 403
+
+
+def test_confident_step_up_attempts_refine_the_template(client, db_session):
+    import json
+
+    import crud
+
+    sid, h = _start(client, "maya")
+    owner = _typist(3)
+    assert _enroll(client, sid, h, owner, n=12).status_code == 200
+    student = crud.get_student(db_session, "maya")
+    assert crud.get_phrase_template(db_session, student.id).n_samples == 12
+
+    rng = np.random.default_rng(42)
+    accepted = 0
+    for _ in range(3):
+        r = client.post("/session/step-up/verify", json={"session_id": sid, "phrase_attempt": _attempt(owner, rng)}, headers=h)
+        accepted += r.status_code == 200
+    db_session.expire_all()
+    row = crud.get_phrase_template(db_session, student.id)
+    assert accepted >= 1
+    assert 12 < row.n_samples <= 12 + accepted
+    assert len(json.loads(row.samples)) == row.n_samples
