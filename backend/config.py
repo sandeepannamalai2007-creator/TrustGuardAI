@@ -104,7 +104,7 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
     try:
         import redis
         redis.Redis.from_url(s.get_redis_url(), socket_timeout=s.REDIS_TIMEOUT, socket_connect_timeout=s.REDIS_TIMEOUT).ping()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         errors.append(f"Production Redis connection/auth check failed: {e}")
 
     if errors:

@@ -170,21 +170,45 @@ export async function apiExportCsv(pin) {
     return response.text();
 }
 
-/**
- * POST /admin/retrain — trigger ML model retraining.
- * Requires Admin JWT + Admin PIN header.
- */
-export async function apiTriggerRetrain(adminPin, force = false) {
-    const token = await getAdminToken(adminPin);
-    const response = await fetchWithTimeout(
-        `${API_URL}/admin/retrain?force=${force}`, {
-            method: "POST",
-            headers: {
-                "X-Admin-PIN": adminPin,
-                "Authorization": `Bearer ${token}`
-            }
-        }, 30000
-    );
-    if (!response.ok) throw new Error("Retrain failed: " + response.status);
+function authHeaders(accessToken) {
+    const headers = { "Content-Type": "application/json" };
+    if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
+    return headers;
+}
+
+async function jsonOrThrow(response, fallback) {
+    if (!response.ok) {
+        let detail = fallback;
+        try { const err = await response.json(); detail = typeof err.detail === "string" ? err.detail : fallback; } catch { /* non-JSON error */ }
+        throw new Error(detail);
+    }
     return response.json();
+}
+
+/** GET /biometrics/phrase/status — is a typing signature enrolled for this user? */
+export async function apiPhraseStatus(sessionId, accessToken) {
+    const response = await fetchWithTimeout(
+        `${API_URL}/biometrics/phrase/status?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: authHeaders(accessToken) }, 10000);
+    return jsonOrThrow(response, "Status request failed");
+}
+
+/** POST /biometrics/phrase/enroll — build the personal phrase template. */
+export async function apiPhraseEnroll(sessionId, attempts, replace, accessToken) {
+    const response = await fetchWithTimeout(`${API_URL}/biometrics/phrase/enroll`, {
+        method: "POST",
+        headers: authHeaders(accessToken),
+        body: JSON.stringify({ session_id: sessionId, attempts, replace }),
+    }, 15000);
+    return jsonOrThrow(response, "Enrollment failed");
+}
+
+/** POST /session/step-up/verify with a typed phrase attempt instead of a PIN. */
+export async function apiVerifyStepUpPhrase(sessionId, attempt, accessToken) {
+    const response = await fetchWithTimeout(`${API_URL}/session/step-up/verify`, {
+        method: "POST",
+        headers: authHeaders(accessToken),
+        body: JSON.stringify({ session_id: sessionId, phrase_attempt: attempt }),
+    }, 10000);
+    return jsonOrThrow(response, "Verification failed");
 }

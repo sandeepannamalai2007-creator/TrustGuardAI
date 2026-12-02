@@ -1355,3 +1355,113 @@ textarea::placeholder {
     transform: scale(1.04);
     pointer-events: none;
 }
+/* ==========================================================================
+   Typing Signature (phrase enrollment + behavioural step-up)
+   ========================================================================== */
+.phrase-text {
+    font-family: var(--font-mono);
+    color: var(--text-cyber);
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 1px 6px;
+}
+
+.phrase-input {
+    width: 100%;
+    background: rgba(5, 11, 20, 0.7);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 16px;
+    letter-spacing: 2px;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.phrase-input:focus {
+    border-color: var(--text-cyber);
+    box-shadow: 0 0 14px var(--text-cyber-glow);
+}
+
+.phrase-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.phrase-bar-bg {
+    height: 4px;
+    margin-top: 12px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.15);
+    overflow: hidden;
+}
+
+.phrase-bar {
+    width: 0;
+    height: 100%;
+    background: var(--text-cyber);
+    transition: width 0.25s ease;
+}
+
+.phrase-card.phrase-enrolled .phrase-bar { background: var(--clr-genuine); }
+.phrase-card.phrase-enrolled #phraseProgress { color: var(--clr-genuine); border-color: var(--clr-genuine); }
+
+.phrase-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 10px;
+    min-height: 32px;
+}
+
+.phrase-status {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+.phrase-status[data-tone="ok"] { color: var(--clr-genuine); }
+.phrase-status[data-tone="warn"] { color: var(--clr-warning); }
+.phrase-status[data-tone="error"] { color: var(--clr-suspicious); }
+
+.phrase-reenroll { padding: 6px 12px; font-size: 12px; flex-shrink: 0; }
+
+.stepup-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+}
+.stepup-divider::before,
+.stepup-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border-color);
+}
+
+[data-theme="light"] .phrase-input {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+/* Screen-reader-only live region (#statusLive) */
+.visually-hidden {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}

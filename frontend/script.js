@@ -18,7 +18,7 @@ import {
     mouseVelocities, mouseVelocityTimestamps,
     totalCharacters, clickCount, activeTypingTime,
     pushFeature, pruneOldFeatures, resetCapture,
-    average, standardDeviation,
+    average, standardDeviation, windowFeatures,
     initCapture
 } from "./modules/capture.js";
 import { initBgRain, initKinematicsCanvas, initSpotlightGlow, drawSecOpsChart } from "./modules/canvas.js";
@@ -31,8 +31,9 @@ import {
 import {
     recordSecOpsTelemetry, showStepUpModal, hideStepUpModal,
     initStepUpModal, initAdminOverrides, initAuditLedger,
-    initCsvExport, initRetrainButton, lockWorkstation as _lockWorkstation
+    initCsvExport, lockWorkstation as _lockWorkstation
 } from "./modules/secops.js";
+import { initPhraseEnrollment, initPhraseStepUp } from "./modules/phrase.js";
 
 // -----------------------------------------------------------------------
 // Session state
@@ -60,11 +61,12 @@ initKinematicsCanvas();
 initSpotlightGlow();
 initCapture(logTelemetry);
 initStepUpModal(getSessionId, getAccessToken);
+const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
+initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal());
 
 initAdminOverrides(getSessionId, () => lockWorkstation());
 initAuditLedger();
 initCsvExport();
-initRetrainButton();
 
 window.addEventListener("resize", () => drawSecOpsChart([]));
 document.addEventListener("DOMContentLoaded", () => drawSecOpsChart([]));
@@ -106,6 +108,7 @@ async function startSession() {
         if (endBtn) endBtn.disabled = false;
 
         if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
+        phraseEnrollment.refresh();
     } catch (error) {
         console.error("startSession failed:", error);
         sessionId = null;
@@ -125,15 +128,10 @@ async function sendFeatures() {
     }
 
     const sessionSeconds = (Date.now() - sessionStart) / 1000;
-    const activeTypingSeconds = Math.max(activeTypingTime / 1000, 1);
 
     const featureVector = {
         session_id: sessionId,
-        avg_dwell_time_ms: average(dwellTimes),
-        std_dwell_time_ms: standardDeviation(dwellTimes),
-        avg_flight_time_ms: average(flightTimes),
-        std_flight_time_ms: standardDeviation(flightTimes),
-        typing_speed_cps: totalCharacters / activeTypingSeconds,
+        ...windowFeatures(),
         avg_mouse_velocity_px_s: average(mouseVelocities),
         click_count: clickCount,
         keystroke_count: totalCharacters,
@@ -283,11 +281,7 @@ if (exportBtn) {
         const sessionSeconds = (Date.now() - sessionStart) / 1000;
         const data = {
             session_id: sessionId,
-            avg_dwell_time_ms: average(dwellTimes),
-            std_dwell_time_ms: standardDeviation(dwellTimes),
-            avg_flight_time_ms: average(flightTimes),
-            std_flight_time_ms: standardDeviation(flightTimes),
-            typing_speed_cps: totalCharacters / Math.max(sessionSeconds, 1),
+            ...windowFeatures(),
             avg_mouse_velocity_px_s: average(mouseVelocities),
             click_count: clickCount,
             session_duration_s: sessionSeconds
@@ -305,6 +299,7 @@ if (endBtn) {
         if (uploadInterval) { clearInterval(uploadInterval); uploadInterval = null; }
         if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
         sessionId = null;
+        phraseEnrollment.refresh();
         if (startBtn) startBtn.disabled = false;
         if (endBtn) endBtn.disabled = true;
         const badge = document.getElementById("sessionStatusBadge");

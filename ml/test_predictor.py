@@ -44,3 +44,14 @@ def test_ml_model_unavailable_exception_handling(monkeypatch):
     features = {"avg_dwell_time_ms": 120.0, "avg_flight_time_ms": 150.0}
     with pytest.raises(MLModelUnavailableException):
         predict_trust_score(features)
+
+
+def test_previous_model_unavailable_fail_closed(monkeypatch):
+    """Test predict_trust_score raises MLModelUnavailableException when model is missing."""
+    import ml.predictor as predictor_mod
+    from ml.predictor import MLModelUnavailableException, predict_trust_score
+    monkeypatch.setattr(predictor_mod, "model", None)
+
+    with pytest.raises(MLModelUnavailableException):
+        predict_trust_score({"avg_dwell_time_ms": 120.0, "avg_flight_time_ms": 150.0})
+

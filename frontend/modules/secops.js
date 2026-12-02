@@ -2,11 +2,11 @@
 // modules/secops.js
 // SecOps operator dashboard: real-time telemetry, step-up
 // re-authentication modal, admin force lock/unlock, ledger,
-// CSV export, ML retrain trigger, and workstation lockout overlay.
+// CSV export, and workstation lockout overlay.
 // ============================================================
 
 import { apiVerifyStepUp, apiOverrideLock, apiOverrideUnlock,
-         apiFetchAuditLogs, apiExportCsv, apiTriggerRetrain } from "./api.js";
+         apiFetchAuditLogs, apiExportCsv } from "./api.js";
 import { logTelemetry, updateLiveStatus } from "./ui.js";
 import { drawSecOpsChart } from "./canvas.js";
 
@@ -228,30 +228,6 @@ export function initCsvExport() {
             logTelemetry("[COMPLIANCE] Exported security audit ledger report to CSV.", "success");
         } catch (err) {
             logTelemetry("CSV Export failed: " + err.message, "danger");
-        }
-    });
-}
-
-// -----------------------------------------------------------------------
-// ML Retrain Trigger
-// -----------------------------------------------------------------------
-export function initRetrainButton() {
-    const retrainBtn = document.getElementById("retrainBtn");
-    if (!retrainBtn) return;
-
-    retrainBtn.addEventListener("click", async () => {
-        const pin = prompt("Enter Admin PIN to trigger model retraining:");
-        if (!pin) return;
-        retrainBtn.disabled = true;
-        retrainBtn.textContent = "Retraining...";
-        try {
-            const result = await apiTriggerRetrain(pin);
-            logTelemetry(`[ML RETRAIN] ${result.message}`, result.triggered ? "success" : "info");
-        } catch (err) {
-            logTelemetry("Retrain failed: " + err.message, "danger");
-        } finally {
-            retrainBtn.disabled = false;
-            retrainBtn.textContent = "🔄 Retrain Model";
         }
     });
 }

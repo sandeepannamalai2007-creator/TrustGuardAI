@@ -1,7 +1,10 @@
+import json
 import logging
 
 import crud
 from sqlalchemy.orm import Session
+
+from ml.features import window_vector
 
 logger = logging.getLogger(__name__)
 
@@ -22,14 +25,19 @@ def update_student_profile(
     similarity_score: float | None = None,
     security_state: str = "NORMAL",
     high_trust_count: int = 0,
-    is_enrollment_sample: bool = False
+    is_enrollment_sample: bool = False,
+    features: dict | None = None,
 ):
 
     """
     Updates the user's behavioral profile baseline or accumulates pre-profile enrollment buffer samples.
     - Enrollment Samples (is_enrollment_sample=True or profile is None): Collected in EnrollmentBuffer (N < 5)
     - Active Adaptation (profile exists): Enforces strict multi-factor poisoning shields & 10% max drift cap.
+
+    ``features`` is the full API feature payload; its 7D window vector is what the
+    per-user verifier is built from (see profile_matcher.compare_with_profile).
     """
+    vector = window_vector(features).tolist() if features else None
     # Quality Control Check (Point 2): Reject invalid or bot-like timing samples during enrollment
     if avg_dwell_time <= 30.0 or avg_dwell_time > 500.0 or avg_flight_time <= 10.0 or avg_flight_time > 800.0:
         logger.info(f"[ENROLLMENT REJECT] Rejected low-quality/bot timing sample during enrollment (dwell={avg_dwell_time:.1f}ms, flight={avg_flight_time:.1f}ms)")
@@ -46,7 +54,8 @@ def update_student_profile(
             avg_dwell_time=avg_dwell_time,
             avg_flight_time=avg_flight_time,
             typing_speed=typing_speed,
-            mouse_velocity=mouse_velocity
+            mouse_velocity=mouse_velocity,
+            feature_vector=vector,
         )
         samples = crud.get_enrollment_buffer_samples(db, student_id)
         cnt = len(samples)
@@ -65,6 +74,7 @@ def update_student_profile(
         mean_speed = float(sum(s.typing_speed for s in samples) / 5.0)
         mean_mouse = float(sum(s.mouse_velocity for s in samples) / 5.0)
 
+        baseline = [json.loads(s.feature_vector) for s in samples if s.feature_vector]
         crud.clear_enrollment_buffer(db, student_id)
         logger.info(f"[BASELINE READY] 5 valid enrollment samples collected. Creating official BehaviorProfile for student {student_id}.")
         return crud.create_behavior_profile(
@@ -73,7 +83,8 @@ def update_student_profile(
             avg_dwell_time=mean_dwell,
             avg_flight_time=mean_flight,
             typing_speed=mean_speed,
-            mouse_velocity=mean_mouse
+            mouse_velocity=mean_mouse,
+            baseline_vectors=baseline,
         )
 
     # Once profile exists (BASELINE_READY or AUTHENTICATING), validate multi-factor criteria for baseline update (Poisoning Shield)
@@ -98,6 +109,8 @@ def update_student_profile(
 
 
     logger.info(f"[PROFILE UPDATE] Multi-factor criteria satisfied. Updating profile baseline for student {student_id}...")
+    if vector is not None:
+        crud.append_baseline_vector(db, profile, vector)
     return crud.update_behavior_profile(
         db=db,
         profile=profile,

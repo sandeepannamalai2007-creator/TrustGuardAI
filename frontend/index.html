@@ -95,6 +95,21 @@
                 placeholder="Begin typing here to verify your behavioral profile..."></textarea>
         </div>
 
+        <!-- Typing Signature (fixed-phrase enrollment for step-up verification) -->
+        <div id="phraseCard" class="card glass phrase-card">
+            <div class="card-header">
+                <h2>🔏 Typing Signature</h2>
+                <span id="phraseProgress" class="terminal-badge">0 / 15</span>
+            </div>
+            <p class="description">Type <code id="phraseText" class="phrase-text">trustguard</code> repeatedly at your natural pace. Your key-by-key timing becomes a personal template that verifies you when the session needs a step-up check.</p>
+            <input id="phraseInput" class="phrase-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Start a session first" disabled aria-label="Type the enrollment phrase">
+            <div class="phrase-bar-bg"><div id="phraseBar" class="phrase-bar"></div></div>
+            <div class="phrase-footer">
+                <p id="phraseStatus" class="phrase-status" aria-live="polite"></p>
+                <button id="phraseReenrollBtn" class="btn btn-secondary phrase-reenroll" style="display:none;">Re-enroll</button>
+            </div>
+        </div>
+
         <!-- Controller Panel -->
         <div class="control-panel">
             <div class="primary-actions">
@@ -425,10 +440,11 @@
     <div class="card glass stepup-card" style="max-width: 440px; width: 90%; padding: 35px; text-align: center; border: 2px solid var(--clr-warning); box-shadow: 0 0 40px rgba(245, 158, 11, 0.25); animation: alertPulse 2s infinite;">
         <div class="shield-icon" style="font-size: 50px; margin-bottom: 15px;">🛡️</div>
         <h2 style="color: var(--clr-warning); margin-bottom: 10px; font-size: 22px; font-weight: 800;">Step-Up Re-Authentication</h2>
-        <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 25px; line-height: 1.5;">Continuous biometrics detected an anomaly in typing rhythm. Enter your Security PIN to restore trusted status.</p>
+        <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px; line-height: 1.5;">Continuous biometrics detected an anomaly in typing rhythm. Type your signature phrase to prove it's you, or use your Security PIN.</p>
 
-        
         <div style="display: flex; flex-direction: column; gap: 15px;">
+            <input type="text" id="stepUpPhraseInput" class="phrase-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type: trustguard" aria-label="Type your signature phrase">
+            <div class="stepup-divider"><span>or use PIN</span></div>
             <input type="password" id="stepUpPinInput" placeholder="Enter Security PIN..." maxlength="8" style="background: #020617; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; color: white; text-align: center; font-size: 18px; letter-spacing: 4px; font-family: var(--font-mono); outline: none;">
             <button id="verifyStepUpBtn" class="btn btn-primary" style="width: 100%; padding: 14px; background: linear-gradient(135deg, #f59e0b, #d97706); border: none;">Verify & Restore Status</button>
             <p id="stepUpErrorMsg" style="color: var(--clr-suspicious); font-size: 13px; margin: 0; font-weight: 600;"></p>

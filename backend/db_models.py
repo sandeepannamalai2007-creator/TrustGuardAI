@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from database import Base
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 
@@ -29,6 +29,10 @@ class BehaviorProfile(Base):
     sample_count = Column(Integer, default=0)
     enrollment_status = Column(String, default="ENROLLING")
     enrollment_count = Column(Integer, default=0)
+    # JSON list of 7D window vectors (ml/features.WINDOW_FEATURES): the enrollment
+    # windows plus later windows that passed the poisoning shield (capped, FIFO).
+    # The per-user verifier template is built from these.
+    baseline_vectors = Column(Text, nullable=True)
 
     student = relationship("Student", back_populates="profiles")
 
@@ -43,6 +47,19 @@ class EnrollmentBuffer(Base):
     avg_flight_time = Column(Float, nullable=False)
     typing_speed = Column(Float, nullable=False)
     mouse_velocity = Column(Float, nullable=False)
+    feature_vector = Column(Text, nullable=True)  # JSON 7D window vector
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PhraseTemplate(Base):
+    """Per-user keystroke template for the fixed enrollment phrase (ml/verifier.py)."""
+    __tablename__ = "phrase_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id"), unique=True, nullable=False)
+    phrase = Column(String, nullable=False)
+    template = Column(Text, nullable=False)  # JSON verifier.Template
+    n_samples = Column(Integer, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -90,4 +107,4 @@ class AuditLog(Base):
     details = Column(String, nullable=True)
     ip_address = Column(String, nullable=True)
     previous_hash = Column(String(64), nullable=False)
-    event_hash = Column(String(64), nullable=False)
+    event_hash = Column(String(64), nullable=False)

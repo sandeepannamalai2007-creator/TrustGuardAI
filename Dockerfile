@@ -42,9 +42,7 @@ RUN groupadd -r trustguard && useradd -r -g trustguard -m -d /home/trustguard tr
 
 WORKDIR /app
 
-# Ensure ML artifacts storage directory structure exists with dedicated write permissions for non-root user
-RUN mkdir -p /app/ml/artifacts/production /app/ml/artifacts/candidates /app/ml/artifacts/archive \
-    && chown -R trustguard:trustguard /app
+RUN chown -R trustguard:trustguard /app
 
 # Copy application source, migrations, and entrypoint script
 COPY --chown=trustguard:trustguard backend /app/backend

@@ -1,8 +1,9 @@
+import json
 import logging
 import os
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from audit_service import record_audit_event, verify_audit_log_chain
 from logging_config import setup_structured_logging
@@ -18,6 +19,9 @@ from api_models import (
     FeatureResponse,
     OverrideLockRequest,
     OverrideUnlockRequest,
+    PhraseEnrollRequest,
+    PhraseEnrollResponse,
+    PhraseStatusResponse,
     StartSessionRequest,
     StartSessionResponse,
     StepUpVerifyRequest,
@@ -52,6 +56,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from trust_engine import (
     calculate_trust_score,
+    global_plausibility,
     has_usable_biometric_signal,
     is_step_up_required,
     update_security_state,
@@ -59,8 +64,8 @@ from trust_engine import (
 
 if os.path.join(os.path.dirname(__file__), '..') not in sys.path:
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from ml.predictor import reload_model as reload_ml_model
-from ml.retrain import retrain_model
+from ml import verifier
+from ml.features import DEFAULT_PHRASE, PhraseError, phrase_vector
 
 logger = logging.getLogger(__name__)
 ADMIN_PIN = settings.ADMIN_PIN
@@ -229,10 +234,9 @@ async def add_security_headers(request: Request, call_next):
 @app.get("/live")
 def liveness_probe():
     """Liveness probe: verifies process execution."""
-    return {"status": "alive", "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {"status": "alive", "timestamp": datetime.now(UTC).isoformat()}
 
 
-import numpy as np
 
 
 @app.get("/ready")
@@ -250,15 +254,11 @@ def readiness_probe(db: Session = Depends(get_db)):
 
     ml_ok = False
     try:
-        from ml.predictor import model as ml_model
-        if ml_model is not None and isinstance(ml_model, dict) and "mean" in ml_model and "cov_inv" in ml_model:
-            # Perform dummy 7D scoring dry run to verify model calculations
-            dummy_sample = np.array([[120.0, 15.0, 150.0, 20.0, 4.5, 0.8, 1.0]], dtype=float)
-            diff = dummy_sample - ml_model["mean"]
-            dm = np.sqrt(np.maximum(np.sum((diff @ ml_model["cov_inv"]) * diff, axis=1), 0.0))
-            sim = float(np.clip(np.exp(-dm / 7.0) * 100.0, 0.0, 100.0)[0])
-            if 0.0 <= sim <= 100.0:
-                ml_ok = True
+        from ml.predictor import predict_trust_score
+        # Dry run of the global plausibility model (monitoring signal).
+        sample = {"avg_dwell_time_ms": 110.0, "std_dwell_time_ms": 25.0, "avg_flight_time_ms": 150.0,
+                  "std_flight_time_ms": 60.0, "typing_speed_cps": 4.5, "pause_frequency": 3.0}
+        ml_ok = 0 <= predict_trust_score(sample) <= 100
     except Exception as e:  # noqa: BLE001
         logger.error(f"ML model readiness dry-run scoring failed: {e}")
 
@@ -278,7 +278,7 @@ def readiness_probe(db: Session = Depends(get_db)):
         "database": "connected" if db_ok else "disconnected",
         "ml_model": "loaded" if ml_ok else "unloaded",
         "redis": "connected" if redis_ok else "disconnected",
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "timestamp": datetime.now(UTC).isoformat()
     }
     if status_code != 200:
         raise HTTPException(status_code=503, detail=payload)
@@ -516,7 +516,8 @@ def receive_features(
             avg_flight_time=request.avg_flight_time_ms,
             typing_speed=request.typing_speed_cps,
             mouse_velocity=request.avg_mouse_velocity_px_s,
-            is_enrollment_sample=True
+            is_enrollment_sample=True,
+            features=request.model_dump(),
         )
 
         cnt = updated_profile.enrollment_count if updated_profile else 1
@@ -550,7 +551,8 @@ def receive_features(
             trust_score=trust_score,
             similarity_score=similarity_score,
             security_state=new_state,
-            high_trust_count=session.get("high_trust_count", 0)
+            high_trust_count=session.get("high_trust_count", 0),
+            features=request.model_dump(),
         )
 
     step_up = is_step_up_required(session)
@@ -567,7 +569,8 @@ def receive_features(
         security_state=new_state,
         step_up_required=step_up,
         adaptive_threshold=adaptive_t,
-        explanations=explanations
+        explanations=explanations,
+        plausibility_score=global_plausibility(request.model_dump()),
     )
 
 
@@ -674,19 +677,43 @@ def verify_step_up(
         metrics_collector.record_step_up_failure()
         raise HTTPException(status_code=403, detail="User ID in JWT token does not match session user ID")
 
-    # 3. Validate PIN against configured STEP_UP_PIN or ADMIN_PIN
-    if payload.pin not in (settings.STEP_UP_PIN, ADMIN_PIN):
+    # 3. Verify the user: typing-signature phrase (behavioural) or PIN (fallback)
+    def _fail(details: str, http_detail: str, status_code: int = 401):
         record_audit_event(
             db=db,
             actor=token_payload.get("sub", "user"),
             action="step_up_failure",
             target=payload.session_id,
             result="FAILURE",
-            details="Invalid Step-Up Security PIN challenge attempt.",
+            details=details,
             ip_address=client_ip,
         )
         metrics_collector.record_step_up_failure()
-        raise HTTPException(status_code=401, detail="Invalid Step-Up Verification PIN")
+        raise HTTPException(status_code=status_code, detail=http_detail)
+
+    if payload.phrase_attempt is not None:
+        student = crud.get_student(db, session["user_id"])
+        row = crud.get_phrase_template(db, student.id) if student else None
+        if row is None:
+            raise HTTPException(status_code=409, detail="No typing signature enrolled for this user")
+        try:
+            x = phrase_vector([e.model_dump() for e in payload.phrase_attempt], row.phrase)
+        except PhraseError as e:
+            _fail(f"Invalid typing-signature attempt: {e}", f"Typing attempt rejected: {e}", 422)
+        template = verifier.Template.from_dict(json.loads(row.template))
+        score = verifier.similarity(template, x)
+        if score < PHRASE_ACCEPT_THRESHOLD:
+            _fail(
+                f"Typing signature mismatch (similarity {score:.1f} < {PHRASE_ACCEPT_THRESHOLD:.0f}).",
+                f"Typing signature did not match (similarity {score:.0f}/100)",
+            )
+        method = f"typing signature (similarity {score:.1f})"
+    elif payload.pin is not None:
+        if payload.pin not in (settings.STEP_UP_PIN, ADMIN_PIN):
+            _fail("Invalid Step-Up Security PIN challenge attempt.", "Invalid Step-Up Verification PIN")
+        method = "PIN"
+    else:
+        raise HTTPException(status_code=422, detail="Provide either phrase_attempt or pin")
 
     session["security_state"] = "NORMAL"
     session["low_trust_count"] = 0
@@ -700,12 +727,96 @@ def verify_step_up(
         action="step_up_success",
         target=payload.session_id,
         result="SUCCESS",
-        details="Step-Up re-authentication succeeded. Workstation restored to NORMAL.",
+        details=f"Step-Up re-authentication succeeded via {method}. Workstation restored to NORMAL.",
         ip_address=client_ip,
     )
 
     logger.info(f"[SECURITY] Step-Up Re-Authentication succeeded for session {payload.session_id}")
-    return {"status": "success", "message": "Step-Up verification successful. Workstation status restored to NORMAL.", "security_state": "NORMAL"}
+    return {"status": "success", "message": "Step-Up verification successful. Workstation status restored to NORMAL.", "security_state": "NORMAL", "method": method}
+
+
+# ---------------------------------------------------------------------------
+# Typing-signature enrollment (fixed phrase, per-user verifier)
+# ---------------------------------------------------------------------------
+PHRASE_MIN_ATTEMPTS = 10
+PHRASE_ACCEPT_THRESHOLD = 50.0
+
+
+def _session_student(db: Session, session_id: str, token_payload: dict):
+    if session_id != token_payload.get("session_id"):
+        raise HTTPException(status_code=403, detail="Session ID in JWT token does not match requested session ID")
+    session = get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Invalid Session ID")
+    if session.get("user_id") != token_payload.get("sub"):
+        raise HTTPException(status_code=403, detail="User ID in JWT token does not match session user ID")
+    student = crud.get_student(db, session["user_id"])
+    if student is None:
+        raise HTTPException(status_code=404, detail="Unknown user")
+    return session, student
+
+
+@app.get("/biometrics/phrase/status", response_model=PhraseStatusResponse)
+def phrase_status(
+    session_id: str,
+    db: Session = Depends(get_db),
+    token_payload: dict = Depends(verify_session_token),
+):
+    _, student = _session_student(db, session_id, token_payload)
+    row = crud.get_phrase_template(db, student.id)
+    return PhraseStatusResponse(
+        enrolled=row is not None,
+        phrase=row.phrase if row else DEFAULT_PHRASE,
+        n_samples=row.n_samples if row else 0,
+        min_attempts=PHRASE_MIN_ATTEMPTS,
+    )
+
+
+@app.post("/biometrics/phrase/enroll", response_model=PhraseEnrollResponse)
+@limiter.limit(settings.RATE_LIMIT_AUTH)
+def enroll_phrase(
+    request: Request,
+    payload: PhraseEnrollRequest,
+    db: Session = Depends(get_db),
+    token_payload: dict = Depends(verify_session_token),
+):
+    """Build the user's typing-signature template from repeated attempts at the phrase.
+
+    Replacing an existing template is only allowed from a session in NORMAL state,
+    so a session that is already under suspicion cannot re-enroll someone else's typing.
+    """
+    session, student = _session_student(db, payload.session_id, token_payload)
+    existing = crud.get_phrase_template(db, student.id)
+    if existing is not None:
+        if not payload.replace:
+            raise HTTPException(status_code=409, detail="Typing signature already enrolled (set replace=true to re-enroll)")
+        if session.get("security_state", "NORMAL") != "NORMAL":
+            raise HTTPException(status_code=403, detail="Re-enrollment is only allowed while the session is in NORMAL state")
+
+    vectors, rejected = [], 0
+    for attempt in payload.attempts:
+        try:
+            vectors.append(phrase_vector([e.model_dump() for e in attempt], DEFAULT_PHRASE))
+        except PhraseError:
+            rejected += 1
+    if len(vectors) < PHRASE_MIN_ATTEMPTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Need at least {PHRASE_MIN_ATTEMPTS} valid attempts at '{DEFAULT_PHRASE}' (got {len(vectors)})",
+        )
+
+    template = verifier.fit(vectors, margin=verifier.PHRASE_MARGIN)
+    crud.save_phrase_template(db, student.id, DEFAULT_PHRASE, template.to_dict(), len(vectors))
+    record_audit_event(
+        db=db,
+        actor=student.student_id,
+        action="phrase_enrolled",
+        target=payload.session_id,
+        result="SUCCESS",
+        details=f"Typing signature enrolled from {len(vectors)} attempts ({rejected} rejected).",
+        ip_address=request.client.host if request.client else "127.0.0.1",
+    )
+    return PhraseEnrollResponse(status="enrolled", phrase=DEFAULT_PHRASE, n_samples=len(vectors), rejected_attempts=rejected)
 
 
 @app.post("/session/override/lock")
@@ -862,160 +973,6 @@ def export_csv_report(
     )
 
 
-@app.post("/admin/retrain")
-@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
-def trigger_model_retrain(
-    request: Request,
-    x_admin_pin: str = Header(None, alias="X-Admin-PIN"),
-    force: bool = False,
-    db: Session = Depends(get_db),
-    admin_token: dict = Depends(verify_admin_token)
-):
-    """
-    Admin endpoint to trigger on-demand Isolation Forest model retraining.
-    Requires Admin JWT token and Admin PIN.
-    """
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    admin_actor = admin_token.get("sub", "admin")
-
-    if x_admin_pin != ADMIN_PIN:
-        record_audit_event(
-            db=db,
-            actor=admin_actor,
-            action="model_retrain",
-            target="ml_isolation_forest",
-            result="FAILURE",
-            details="Invalid Admin PIN during model retrain trigger.",
-            ip_address=client_ip,
-        )
-        raise HTTPException(status_code=403, detail="Invalid Admin PIN")
-
-    metrics_collector.record_retraining_attempt(success=True)
-    result = retrain_model(force=force)
-    promoted = result.get("promoted", False)
-
-    action_label = "model_promote" if promoted else "model_reject"
-    record_audit_event(
-        db=db,
-        actor=admin_actor,
-        action=action_label,
-        target=result.get("model_version", "unknown"),
-        result="SUCCESS" if promoted else "REJECTED",
-        details=result.get("message", ""),
-        ip_address=client_ip,
-    )
-
-    if promoted:
-        reload_ml_model()
-        logger.info(f"[ADMIN] Candidate model {result.get('model_version')} promoted and hot-reloaded.")
-    else:
-        metrics_collector.record_retraining_attempt(success=False)
-
-    return {
-        "triggered": result.get("triggered", False),
-        "promoted": promoted,
-        "message": result.get("message", ""),
-        "model_version": result.get("model_version"),
-        "samples_used": result.get("samples_used", 0),
-        "production_eer": result.get("production_eer"),
-        "production_auc": result.get("production_auc")
-    }
-
-
-@app.post("/admin/rollback")
-@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
-def trigger_model_rollback(
-    request: Request,
-    x_admin_pin: str = Header(None, alias="X-Admin-PIN"),
-    target_version: str | None = None,
-    db: Session = Depends(get_db),
-    admin_token: dict = Depends(verify_admin_token)
-):
-    """
-    Admin endpoint to trigger model rollback to a previous archived model version.
-    Requires Admin JWT token and Admin PIN.
-    """
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    admin_actor = admin_token.get("sub", "admin")
-
-    if x_admin_pin != ADMIN_PIN:
-        raise HTTPException(status_code=403, detail="Invalid Admin PIN")
-
-    from ml.retrain import rollback_model
-    res = rollback_model(target_version=target_version)
-    if not res.get("success"):
-        record_audit_event(
-            db=db,
-            actor=admin_actor,
-            action="model_rollback",
-            target=target_version or "latest_archive",
-            result="FAILURE",
-            details=res.get("message", ""),
-            ip_address=client_ip,
-        )
-        raise HTTPException(status_code=400, detail=res.get("message"))
-
-    reload_ml_model()
-    metrics_collector.record_model_rollback()
-    record_audit_event(
-        db=db,
-        actor=admin_actor,
-        action="model_rollback",
-        target=res.get("restored_version", "archive"),
-        result="SUCCESS",
-        details=f"Model rolled back to version {res.get('restored_version')}.",
-        ip_address=client_ip,
-    )
-    logger.info(f"[ADMIN] Model rolled back to {res.get('restored_version')}.")
-    return res
-
-
-@app.post("/admin/emergency-override")
-@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
-def trigger_emergency_model_override(
-    request: Request,
-    x_admin_pin: str = Header(None, alias="X-Admin-PIN"),
-    db: Session = Depends(get_db),
-    admin_token: dict = Depends(verify_admin_token)
-):
-    """
-    Admin endpoint for emergency manual model override.
-    Requires Admin JWT token and Admin PIN. Records explicit EMERGENCY_MODEL_OVERRIDE audit event.
-    """
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    admin_actor = admin_token.get("sub", "admin_user")
-
-    if x_admin_pin != ADMIN_PIN:
-        raise HTTPException(status_code=403, detail="Invalid Admin PIN")
-
-    from ml.retrain import emergency_model_override
-    res = emergency_model_override(admin_user=admin_actor)
-    if not res.get("success"):
-        record_audit_event(
-            db=db,
-            actor=admin_actor,
-            action="emergency_model_override",
-            target="emergency_reset",
-            result="FAILURE",
-            details=res.get("message", ""),
-            ip_address=client_ip,
-        )
-        raise HTTPException(status_code=400, detail=res.get("message"))
-
-    reload_ml_model()
-    record_audit_event(
-        db=db,
-        actor=admin_actor,
-        action="emergency_model_override",
-        target="emergency_reset",
-        result="SUCCESS",
-        details="Emergency model override executed by administrator.",
-        ip_address=client_ip,
-    )
-    logger.warning(f"[ADMIN] Emergency model override performed by {admin_actor}.")
-    return res
-
-
 @app.get("/admin/audit/verify")
 @limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
 def verify_audit_chain_integrity(
@@ -1067,4 +1024,4 @@ if os.path.exists(frontend_dir):
     app.mount("/app", StaticFiles(directory=frontend_dir, html=True), name="frontend")
 
 
-
+

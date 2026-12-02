@@ -1,3 +1,4 @@
+import contextlib
 import os
 import sys
 
@@ -43,3 +44,11 @@ def client(db_session):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    """Rate-limit counters are process-global; reset them so tests stay independent."""
+    with contextlib.suppress(Exception):  # storage backends without reset support
+        app.state.limiter.reset()
+    yield
