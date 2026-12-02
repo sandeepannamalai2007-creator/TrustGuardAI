@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlalchemy as sa
 from database import Base
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_migrations_match_models(tmp_path):

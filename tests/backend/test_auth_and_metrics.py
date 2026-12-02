@@ -1,7 +1,4 @@
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
 from auth import create_access_token, decode_access_token
@@ -62,7 +59,7 @@ def test_trusted_proxies_header_filtering():
     from unittest.mock import MagicMock
 
     from config import settings
-    from main import get_identifier_and_ip
+    from rate_limit import get_identifier_and_ip
 
     # 1. Untrusted socket IP -> ignores X-Forwarded-For
     req_untrusted = MagicMock()

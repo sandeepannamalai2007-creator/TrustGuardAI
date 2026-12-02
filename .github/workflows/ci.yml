@@ -34,7 +34,7 @@ jobs:
 
     - name: Lint Codebase with Ruff
       run: |
-        ruff check backend/ ml/ alembic/ --ignore E501,E402
+        ruff check backend/ ml/ alembic/ tests/ --ignore E501,E402
 
     - name: Run Frontend Unit Tests
       run: |

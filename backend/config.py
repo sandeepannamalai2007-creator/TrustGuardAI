@@ -122,5 +122,5 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
         errors.append(f"Production Redis connection/auth check failed: {e}")
 
     if errors:
-        raise RuntimeError("🔴 PRODUCTION SECURITY CONFIGURATION FAILURE:\n" + "\n".join(f" - {err}" for err in errors))
+        raise RuntimeError("PRODUCTION SECURITY CONFIGURATION FAILURE:\n" + "\n".join(f" - {err}" for err in errors))
     return True
