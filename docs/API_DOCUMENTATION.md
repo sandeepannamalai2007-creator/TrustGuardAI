@@ -29,32 +29,46 @@ curl -X POST http://127.0.0.1:8000/session/start
 ```
 
 ## `POST /session/features`
-Submits behavioral biometric telemetry for evaluation.
-
-**Rate Limits:** 1 request per second per session (recommended).
+Submits one window of behavioural telemetry (the browser's last ~20 keystrokes) for continuous verification.
 
 **Headers:**
 - `Authorization: Bearer <token>`: Required. The JWT token received from `POST /session/start`.
 
-**Request Schema:**
+**Request Schema** (feature definitions are shared with training in `ml/features.py`):
 ```json
 {
-  "session_id": "string",
-  "dwell_times": [100.5, 120.3],
-  "flight_times": [150.2, 110.1],
-  "mouse_velocities": [0.5, 1.2]
+  "session_id": "string (UUID)",
+  "avg_dwell_time_ms": 104.2,
+  "std_dwell_time_ms": 23.8,
+  "avg_flight_time_ms": 141.0,
+  "std_flight_time_ms": 64.5,
+  "typing_speed_cps": 4.6,
+  "pause_frequency": 3.0,
+  "avg_mouse_velocity_px_s": 0.0,
+  "click_count": 0,
+  "keystroke_count": 20,
+  "session_duration_s": 30.0
 }
 ```
+- `typing_speed_cps` — keys / (sum of hold times + sum of flight times), i.e. speed while actively typing.
+- `pause_frequency` — key-up → key-down gaps longer than 200 ms, per 10 key transitions (0–10).
+
+The first 5 usable windows enroll the user's baseline. After that, each window is scored by the user's own verifier (`trust_score`, 50 = accept/reject boundary); 3 consecutive low windows escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`.
 
 **Response Schema:**
 ```json
 {
-  "session_id": "string",
-  "trust_score": 85.5,
-  "is_human": true,
-  "action": "allow"
+  "status": "success",
+  "message": "Features received successfully",
+  "trust_score": 84.7,
+  "security_state": "NORMAL",
+  "step_up_required": false,
+  "adaptive_threshold": 50.0,
+  "explanations": ["Most different from your baseline -> typing_speed_cps: 4.1 vs baseline 4.6 (1.3x typical variation)"],
+  "plausibility_score": 71.0
 }
 ```
+`plausibility_score` comes from a global model trained on all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
 
 ## `GET /session/history`
 Retrieves the audit log of all session evaluation histories.
@@ -90,13 +104,14 @@ Returns the health status of the API.
 ---
 
 ## `POST /session/step-up/verify`
-Validates user Security PIN during step-up re-authentication challenge. Resets trust state to NORMAL on success.
+Step-up re-authentication. Send **either** one attempt at the user's typing-signature phrase (verified against their personal template) **or** the step-up PIN. Resets the session to `NORMAL` on success.
 
 **Request Schema:**
 ```json
 {
   "session_id": "string (UUID)",
-  "pin": "string"
+  "phrase_attempt": [{"key": "t", "down": 1000.0, "up": 1092.4}, "... one entry per key ..."],
+  "pin": "string (alternative to phrase_attempt)"
 }
 ```
 
@@ -104,21 +119,45 @@ Validates user Security PIN during step-up re-authentication challenge. Resets t
 ```json
 {
   "status": "success",
-  "message": "Step-Up verification successful.",
-  "security_state": "NORMAL"
+  "message": "Step-Up verification successful. Workstation status restored to NORMAL.",
+  "security_state": "NORMAL",
+  "method": "typing signature (similarity 78.3)"
 }
 ```
 
 **Error Codes:**
-- `401 Unauthorized` — Invalid PIN.
-- `404 Not Found` — Invalid Session.
+- `401 Unauthorized` — Typing signature did not match, or invalid PIN.
+- `409 Conflict` — `phrase_attempt` sent but the user has no typing signature enrolled.
+- `422 Unprocessable Entity` — Neither field sent, or the attempt does not spell the phrase / has implausible timings.
 
-**Example:**
-```bash
-curl -X POST http://127.0.0.1:8000/session/step-up/verify \
-  -H "Content-Type: application/json" \
-  -d '{"session_id": "<uuid>", "pin": "<your-pin>"}'
+## `GET /biometrics/phrase/status`
+Whether the session's user has a typing signature enrolled.
+
+**Query:** `session_id`. **Headers:** `Authorization: Bearer <token>`.
+
+```json
+{"enrolled": false, "phrase": "trustguard", "n_samples": 0, "min_attempts": 10}
 ```
+
+## `POST /biometrics/phrase/enroll`
+Builds the user's typing-signature template from repeated attempts at the phrase (the web UI collects 15).
+
+**Request Schema:**
+```json
+{
+  "session_id": "string (UUID)",
+  "attempts": [[{"key": "t", "down": 1000.0, "up": 1092.4}, "..."], "..."],
+  "replace": false
+}
+```
+Timestamps are `performance.now()` milliseconds. Attempts that do not spell the phrase exactly are skipped; at least 10 valid attempts are required.
+
+**Response:** `{"status": "enrolled", "phrase": "trustguard", "n_samples": 15, "rejected_attempts": 0}`
+
+**Error Codes:**
+- `409 Conflict` — Already enrolled and `replace` is false.
+- `403 Forbidden` — Re-enrollment attempted while the session is not in `NORMAL` state, or the token does not own the session.
+- `422 Unprocessable Entity` — Fewer than 10 valid attempts.
 
 ## `POST /session/override/lock`
 Admin force-lock — immediately sets session security state to LOCKED regardless of trust score.
@@ -196,35 +235,4 @@ Exports all TrustLog audit records as a downloadable CSV compliance report.
 curl -X GET http://127.0.0.1:8000/session/export/csv \
   -H "X-Admin-PIN: <admin-pin>" \
   --output trustlog_export.csv
-```
-
-## `POST /admin/retrain`
-Triggers on-demand Isolation Forest model retraining on accumulated trusted session data. Hot-reloads the model in-process without a server restart.
-
-Requires at least **50 trusted samples** (`trust_score >= 60`). Pass `?force=true` to override the sample threshold.
-
-**Headers:**
-- `X-Admin-PIN`: Required. The admin PIN for authorization.
-
-**Query Parameters:**
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `force` | bool | `false` | If `true`, bypasses the minimum sample threshold. |
-
-**Response Schema:**
-```json
-{
-  "triggered": true,
-  "message": "Retrained on N samples.",
-  "samples_used": 124
-}
-```
-
-**Error Codes:**
-- `403 Forbidden` — Invalid PIN.
-
-**Example:**
-```bash
-curl -X POST "http://127.0.0.1:8000/admin/retrain?force=true" \
-  -H "X-Admin-PIN: <admin-pin>"
 ```
