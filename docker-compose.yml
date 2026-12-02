@@ -70,6 +70,7 @@ services:
       - REDIS_TIMEOUT=${REDIS_TIMEOUT:-2.0}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - ENABLE_HTTPS_REDIRECT=${ENABLE_HTTPS_REDIRECT}
+      - ALLOW_INSECURE_HTTP=${ALLOW_INSECURE_HTTP:-false}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES}
     security_opt:
       - no-new-privileges:true

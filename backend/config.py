@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_EXPORT: str = "5/minute"
     TRUSTED_PROXIES: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
     ENABLE_HTTPS_REDIRECT: bool = os.environ.get("ENABLE_HTTPS_REDIRECT", "false").lower() == "true"
+    # Explicit opt-out for production-mode runs without TLS (local Docker smoke tests,
+    # or TLS terminated by a reverse proxy in front of the container).
+    ALLOW_INSECURE_HTTP: bool = os.environ.get("ALLOW_INSECURE_HTTP", "false").lower() == "true"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
@@ -104,8 +107,8 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
         errors.append("Production requires a non-empty DATABASE_URL.")
     if "null" in s.ALLOWED_ORIGINS or "*" in s.ALLOWED_ORIGINS:
         errors.append("Production ALLOWED_ORIGINS cannot contain 'null' or '*'. Must specify explicit production domain.")
-    if not s.ENABLE_HTTPS_REDIRECT:
-        errors.append("Production requires ENABLE_HTTPS_REDIRECT=True.")
+    if not s.ENABLE_HTTPS_REDIRECT and not s.ALLOW_INSECURE_HTTP:
+        errors.append("Production requires ENABLE_HTTPS_REDIRECT=True (or ALLOW_INSECURE_HTTP=true when TLS is terminated upstream).")
     if not s.REDIS_HOST:
         errors.append("Production requires REDIS_HOST to be configured.")
     if not s.REDIS_PASSWORD:
