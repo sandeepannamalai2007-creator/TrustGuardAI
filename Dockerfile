@@ -25,8 +25,10 @@ RUN pip install --no-cache-dir --prefix=/install -r /build/requirements.txt
 # -----------------------------------------------------------------------------
 FROM python:3.11-slim AS runtime
 
+# /app on the path so backend modules can import the shared `ml` package
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
 
 # Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver).
 # `apt-get upgrade` pulls in Debian security fixes released after the base image was built.
