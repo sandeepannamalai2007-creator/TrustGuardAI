@@ -1,9 +1,17 @@
 {
-  "model_version": "pending-fresh-evaluation",
-  "inference_model": "Isolation Forest",
-  "profile_model": "Mahalanobis Distance",
-  "feature_variant": "7D Extended Telemetry",
-  "feature_indices": [0, 1, 2, 3, 4, 5, 6],
+  "model_version": "global-plausibility-v2",
+  "role": "Global plausibility score shown on the dashboard; does not affect trust or security state",
+  "identity_model": "Per-user scaled Manhattan verifier (ml/verifier.py)",
+  "feature_variant": "7D window features (ml/features.py)",
+  "feature_indices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
   "feature_names": [
     "avg_dwell_time_ms",
     "std_dwell_time_ms",
@@ -13,12 +21,9 @@
     "dwell_flight_ratio",
     "pause_frequency"
   ],
-  "final_score_weights": {
-    "isolation_forest": 0.7,
-    "profile_similarity": 0.3
-  },
-  "production_eer": null,
-  "production_auc": null,
-  "metrics_status": "PENDING_FRESH_EVALUATION",
-  "note": "Performance metrics are intentionally unset until the current production inference pipeline is evaluated end-to-end."
+  "training_samples": 20400,
+  "training_users": 51,
+  "contamination": 0.05,
+  "random_seed": 42,
+  "identity_metrics": "see ml/evaluation_results/benchmark.json (python ml/benchmark.py)"
 }
