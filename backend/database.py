@@ -24,6 +24,8 @@ if DATABASE_URL and DATABASE_URL.startswith(("postgresql://", "postgres://")):
         # Check if we need to replace postgres:// with postgresql:// for SQLAlchemy compatibility
         if DATABASE_URL.startswith("postgres://"):
             DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+        # SQLAlchemy 2.1 defaults postgresql:// to psycopg 3; this project ships psycopg2.
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
         
         # 🔴 Item 3: Production-Grade SQLAlchemy PostgreSQL Connection Pool
         pool_size = int(os.environ.get("DB_POOL_SIZE", "10"))
