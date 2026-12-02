@@ -1,6 +1,8 @@
 import os
 import sys
 
+from testing_utils import TEST_PIN, start_session
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config import settings
@@ -13,7 +15,7 @@ client = TestClient(app)
 
 def test_step_up_verification_flow():
     # 1. Start a session & get JWT token
-    start_resp = client.post("/session/start", json={"user_id": "Student_StepUp_Test", "demo_mode": True})
+    start_resp = start_session(client, json={"user_id": "Student_StepUp_Test", "demo_mode": True})
     assert start_resp.status_code == 200
     session_id = start_resp.json()["session_id"]
     access_token = start_resp.json()["access_token"]
@@ -22,7 +24,7 @@ def test_step_up_verification_flow():
     headers = {"Authorization": f"Bearer {access_token}"}
     step_resp = client.post(
         "/session/step-up/verify",
-        json={"session_id": session_id, "pin": settings.STEP_UP_PIN},
+        json={"session_id": session_id, "pin": TEST_PIN},
         headers=headers
     )
     assert step_resp.status_code == 200
@@ -31,7 +33,7 @@ def test_step_up_verification_flow():
 
 def test_admin_force_lock_and_unlock_override():
     # 1. Start an admin session
-    start_resp = client.post("/session/start", json={
+    start_resp = start_session(client, json={
         "user_id": "Student_Override_Test",
         "demo_mode": True,
         "admin_pin": settings.ADMIN_PIN
@@ -61,7 +63,7 @@ def test_admin_force_lock_and_unlock_override():
 
 def test_csv_export_endpoint():
     # Obtain Admin Bearer Token
-    start_resp = client.post("/session/start", json={
+    start_resp = start_session(client, json={
         "user_id": "CSVAdminTest",
         "demo_mode": True,
         "admin_pin": settings.ADMIN_PIN

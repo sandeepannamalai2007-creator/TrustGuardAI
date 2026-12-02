@@ -5,6 +5,7 @@ from database import Base, engine
 from fastapi.testclient import TestClient
 from main import app
 from retention import enforce_data_retention_policy
+from testing_utils import start_session
 
 client = TestClient(app, raise_server_exceptions=False)
 
@@ -41,7 +42,7 @@ def test_admin_endpoint_without_jwt_rejected():
 
 
 def test_step_up_jwt_session_mismatch_rejected():
-    session_res = client.post("/session/start", json={"user_id": "student_001", "demo_mode": True})
+    session_res = start_session(client, json={"user_id": "student_001", "demo_mode": True})
     token = session_res.json()["access_token"]
 
     # Step-up request with mismatching session ID
@@ -81,9 +82,13 @@ def test_oversized_payload_rejected():
 def test_sql_injection_safety():
     # Attempt SQL injection payload in user_id
     sql_payload = "user_1' OR '1'='1"
-    res = client.post("/session/start", json={"user_id": sql_payload, "demo_mode": True})
-    assert res.status_code == 200
-    assert res.json()["session_id"] is not None
+    # Registration only accepts safe user IDs...
+    reg = client.post("/auth/register", json={"user_id": sql_payload, "password": "long-enough-pw", "step_up_pin": "1357"})
+    assert reg.status_code == 422
+    # ...and sign-in treats the payload as plain data: no injection, just a generic failure.
+    res = client.post("/session/start", json={"user_id": sql_payload, "password": "anything"})
+    assert res.status_code == 401
+    assert res.json()["detail"] == "Invalid user ID or password"
 
 
 def test_audit_log_hash_chain_integrity(db_session):

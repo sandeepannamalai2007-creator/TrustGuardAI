@@ -12,6 +12,10 @@ class Student(Base):
     student_id = Column(String, unique=True, nullable=False)
     name = Column(String, nullable=False)
     email = Column(String, unique=True)
+    # scrypt hashes (backend/passwords.py). Null only for accounts created before
+    # login existed; those can be claimed once via /auth/register.
+    password_hash = Column(String, nullable=True)
+    pin_hash = Column(String, nullable=True)
 
     profiles = relationship("BehaviorProfile", back_populates="student")
     sessions = relationship("ExamSession", back_populates="student")

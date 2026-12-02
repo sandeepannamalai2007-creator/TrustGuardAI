@@ -21,8 +21,24 @@ class StudentResponse(BaseModel):
 # Session Models
 # ==========================
 
+USER_ID_PATTERN = r"^[A-Za-z0-9._-]{2,50}$"
+
+
+class RegisterRequest(BaseModel):
+    user_id: str = Field(..., pattern=USER_ID_PATTERN, description="2-50 letters, digits, '.', '_' or '-'")
+    password: str = Field(..., min_length=8, max_length=128)
+    step_up_pin: str = Field(..., pattern=r"^\d{4,8}$", description="Personal 4-8 digit PIN for step-up checks")
+
+
+class RegisterResponse(BaseModel):
+    status: str
+    user_id: str
+
+
 class StartSessionRequest(BaseModel):
+    """Sign in and start a monitored session."""
     user_id: str = Field(..., min_length=2, max_length=50)
+    password: str = Field(..., min_length=1, max_length=128)
     demo_mode: bool = True
     admin_pin: str | None = None
 
@@ -114,7 +130,7 @@ class PhraseStatusResponse(BaseModel):
 class StepUpVerifyRequest(BaseModel):
     """Step-up with either the typing-signature phrase (preferred) or the PIN."""
     session_id: str
-    pin: str | None = Field(default=None, min_length=1, max_length=10)
+    pin: str | None = Field(default=None, min_length=1, max_length=10, description="The user's personal step-up PIN")
     phrase_attempt: list[KeyEvent] | None = None
 
 

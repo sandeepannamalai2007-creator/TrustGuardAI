@@ -56,10 +56,22 @@ def run_benchmarks():
     feature_url = f"{api_url}/session/features"
 
     print("\nAttempting to connect to FastAPI backend on 127.0.0.1:8000...")
+    creds = {"user_id": "BenchmarkUser", "password": "benchmark-password-123"}
     try:
+        # Create the benchmark account on first run (409 = it already exists).
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{api_url}/auth/register",
+                data=json.dumps({**creds, "step_up_pin": "135790"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+        except HTTPError as e:
+            if e.code != 409:
+                raise
         req_start = urllib.request.Request(
             start_url,
-            data=json.dumps({"user_id": "BenchmarkUser", "demo_mode": True}).encode("utf-8"),
+            data=json.dumps({**creds, "demo_mode": True}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST"
         )

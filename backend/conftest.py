@@ -58,8 +58,11 @@ def client(db_session):
 @pytest.fixture(autouse=True)
 def reset_rate_limits():
     """Rate-limit counters are process-global; reset them so tests stay independent."""
-    with contextlib.suppress(Exception):  # storage backends without reset support
-        app.state.limiter.reset()
+    # Tests import the app both as `main` and as `backend.main` (two module instances).
+    apps = [app] + [m.app for m in (sys.modules.get("backend.main"),) if m is not None]
+    for a in apps:
+        with contextlib.suppress(Exception):  # storage backends without reset support
+            a.state.limiter.reset()
     yield
 
 

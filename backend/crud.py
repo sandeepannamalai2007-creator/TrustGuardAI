@@ -212,6 +212,14 @@ def create_trust_log(
     return log
 
 
+def set_student_credentials(db: Session, student: Student, password_hash: str, pin_hash: str):
+    student.password_hash = password_hash
+    student.pin_hash = pin_hash
+    db.commit()
+    db.refresh(student)
+    return student
+
+
 def get_student_feature_history(db: Session, student_id: int):
     """
     Fetch all historical genuine trust log features for a given student

@@ -1,3 +1,5 @@
+from testing_utils import start_session
+
 """Typing-signature enrollment and behavioural step-up."""
 import numpy as np
 
@@ -23,7 +25,7 @@ def _attempt(typist, rng, phrase=DEFAULT_PHRASE):
 
 
 def _start(client, user="alice"):
-    data = client.post("/session/start", json={"user_id": user}).json()
+    data = start_session(client, json={"user_id": user}).json()
     return data["session_id"], {"Authorization": f"Bearer {data['access_token']}"}
 
 

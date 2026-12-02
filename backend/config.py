@@ -16,7 +16,6 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     ADMIN_PIN: str = os.environ.get("TRUSTGUARD_ADMIN_PIN", "1234")
-    STEP_UP_PIN: str = os.environ.get("TRUSTGUARD_STEP_UP_PIN", "9999")
 
     # Database & Redis
     DATABASE_URL: str = os.environ.get("DATABASE_URL", "")
@@ -101,8 +100,6 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
         errors.append("Production requires a strong TRUSTGUARD_JWT_SECRET (min 32 characters, non-default).")
     if not s.ADMIN_PIN or s.ADMIN_PIN == "1234" or len(s.ADMIN_PIN) < 6:
         errors.append("Production requires a strong TRUSTGUARD_ADMIN_PIN (min 6 characters, non-default '1234').")
-    if not s.STEP_UP_PIN or s.STEP_UP_PIN == "9999" or len(s.STEP_UP_PIN) < 6:
-        errors.append("Production requires a strong TRUSTGUARD_STEP_UP_PIN (min 6 characters, non-default '9999').")
     if not s.DATABASE_URL:
         errors.append("Production requires a non-empty DATABASE_URL.")
     if "null" in s.ALLOWED_ORIGINS or "*" in s.ALLOWED_ORIGINS:

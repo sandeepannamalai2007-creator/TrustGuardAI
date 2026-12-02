@@ -44,7 +44,6 @@ jobs:
       env:
         TRUSTGUARD_JWT_SECRET: "ci-test-jwt-secret-key-123456789012345"
         TRUSTGUARD_ADMIN_PIN: "123456"
-        TRUSTGUARD_STEP_UP_PIN: "999999"
       run: |
         python -m pytest --cov=backend --cov-report=term-missing --verbose
 
@@ -115,7 +114,6 @@ jobs:
         TRUSTGUARD_ENV: "production"
         TRUSTGUARD_JWT_SECRET: "ci-production-jwt-secret-key-32-chars-minimum"
         TRUSTGUARD_ADMIN_PIN: "admin123456"
-        TRUSTGUARD_STEP_UP_PIN: "stepup999999"
         POSTGRES_DB: "trustguard_db"
         POSTGRES_USER: "trustguard_user"
         POSTGRES_PASSWORD: "trustguard_secure_db_pass"

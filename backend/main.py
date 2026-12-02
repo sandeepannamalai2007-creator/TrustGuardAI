@@ -22,6 +22,8 @@ from api_models import (
     PhraseEnrollRequest,
     PhraseEnrollResponse,
     PhraseStatusResponse,
+    RegisterRequest,
+    RegisterResponse,
     StartSessionRequest,
     StartSessionResponse,
     StepUpVerifyRequest,
@@ -40,6 +42,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from metrics import MetricsMiddleware, metrics_collector
+from passwords import burn_time, hash_secret, verify_secret
 from profile_matcher import compare_with_profile, compute_adaptive_threshold
 from profile_service import update_student_profile
 from session_manager import (
@@ -320,6 +323,44 @@ def get_metrics(
 
 
 
+@app.post("/auth/register", response_model=RegisterResponse, status_code=201)
+@limiter.limit(settings.RATE_LIMIT_AUTH)
+def register(request: Request, payload: RegisterRequest, db: Session = Depends(get_db)):
+    """Create an account: password for sign-in plus a personal step-up PIN.
+
+    Accounts created before sign-in existed have no password yet; the first
+    registration for such a user ID claims it (recorded in the audit log).
+    """
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    if payload.password.lower() == payload.user_id.lower():
+        raise HTTPException(status_code=422, detail="Password must not be the same as the user ID")
+
+    student = crud.get_student(db, payload.user_id)
+    if student is not None and student.password_hash:
+        raise HTTPException(status_code=409, detail="User ID is already taken")
+
+    claimed_legacy = student is not None
+    if student is None:
+        student = crud.create_student(
+            db=db,
+            student_id=payload.user_id,
+            name=payload.user_id,
+            email=f"{payload.user_id}@trustguard.local",
+        )
+    crud.set_student_credentials(db, student, hash_secret(payload.password), hash_secret(payload.step_up_pin))
+
+    record_audit_event(
+        db=db,
+        actor=payload.user_id,
+        action="register",
+        target=payload.user_id,
+        result="SUCCESS",
+        details="Claimed pre-existing account without credentials." if claimed_legacy else "Account created.",
+        ip_address=client_ip,
+    )
+    return RegisterResponse(status="created", user_id=payload.user_id)
+
+
 @app.post(
     "/session/start",
     response_model=StartSessionResponse
@@ -331,17 +372,29 @@ def start_session(
     db: Session = Depends(get_db)
 ):
 
-    # Check if the student already exists
+    """Sign in with user ID + password and start a monitored session."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
     student = crud.get_student(db, payload.user_id)
 
-    # Create the student if not found
-    if student is None:
-        student = crud.create_student(
+    if student is None or not student.password_hash:
+        burn_time(payload.password)  # same response time whether or not the user exists
+        ok = False
+    else:
+        ok = verify_secret(payload.password, student.password_hash)
+
+    if not ok:
+        record_audit_event(
             db=db,
-            student_id=payload.user_id,
-            name=payload.user_id,
-            email=f"{payload.user_id}@trustguard.local"
+            actor=payload.user_id,
+            action="login",
+            target="session_start",
+            result="FAILURE",
+            details="Invalid user ID or password.",
+            ip_address=client_ip,
         )
+        metrics_collector.record_auth_failure()
+        # One generic message: never reveal whether the user ID exists.
+        raise HTTPException(status_code=401, detail="Invalid user ID or password")
 
     # Create a TrustGuard session
     session = create_session(
@@ -357,6 +410,16 @@ def start_session(
     # Generate JWT access token with role
     role = "admin" if (payload.admin_pin and payload.admin_pin == ADMIN_PIN) else "user"
     access_token = create_access_token(data={"sub": payload.user_id, "session_id": session["session_id"], "role": role})
+
+    record_audit_event(
+        db=db,
+        actor=payload.user_id,
+        action="login",
+        target=session["session_id"],
+        result="SUCCESS",
+        details=f"Session started (role={role}).",
+        ip_address=client_ip,
+    )
 
     return StartSessionResponse(
         session_id=session["session_id"],
@@ -677,8 +740,22 @@ def verify_step_up(
         metrics_collector.record_step_up_failure()
         raise HTTPException(status_code=403, detail="User ID in JWT token does not match session user ID")
 
-    # 3. Verify the user: typing-signature phrase (behavioural) or PIN (fallback)
+    if session.get("security_state") == "LOCKED":
+        raise HTTPException(status_code=423, detail="Workstation is locked. An administrator must unlock it.")
+
+    student = crud.get_student(db, session["user_id"])
+
+    # 3. Verify the user: typing-signature phrase (behavioural) or personal PIN (fallback)
     def _fail(details: str, http_detail: str, status_code: int = 401):
+        # Repeated wrong answers lock the workstation instead of allowing unlimited guessing.
+        failures = session.get("step_up_failures", 0) + 1
+        session["step_up_failures"] = failures
+        if failures >= MAX_STEP_UP_FAILURES:
+            session["security_state"] = "LOCKED"
+            details += f" Locked after {failures} failed step-up attempts."
+            http_detail = "Too many failed step-up attempts. Workstation locked; an administrator must unlock it."
+            status_code = 423
+        save_session(payload.session_id, session)
         record_audit_event(
             db=db,
             actor=token_payload.get("sub", "user"),
@@ -692,7 +769,6 @@ def verify_step_up(
         raise HTTPException(status_code=status_code, detail=http_detail)
 
     if payload.phrase_attempt is not None:
-        student = crud.get_student(db, session["user_id"])
         row = crud.get_phrase_template(db, student.id) if student else None
         if row is None:
             raise HTTPException(status_code=409, detail="No typing signature enrolled for this user")
@@ -709,8 +785,8 @@ def verify_step_up(
             )
         method = f"typing signature (similarity {score:.1f})"
     elif payload.pin is not None:
-        if payload.pin not in (settings.STEP_UP_PIN, ADMIN_PIN):
-            _fail("Invalid Step-Up Security PIN challenge attempt.", "Invalid Step-Up Verification PIN")
+        if not verify_secret(payload.pin, student.pin_hash if student else None):
+            _fail("Invalid step-up PIN.", "Invalid step-up PIN")
         method = "PIN"
     else:
         raise HTTPException(status_code=422, detail="Provide either phrase_attempt or pin")
@@ -719,6 +795,7 @@ def verify_step_up(
     session["low_trust_count"] = 0
     session["high_trust_count"] = 0
     session["step_up_completed"] = True
+    session["step_up_failures"] = 0
     save_session(payload.session_id, session)
 
     record_audit_event(
@@ -739,6 +816,7 @@ def verify_step_up(
 # Typing-signature enrollment (fixed phrase, per-user verifier)
 # ---------------------------------------------------------------------------
 PHRASE_MIN_ATTEMPTS = 10
+MAX_STEP_UP_FAILURES = 5
 PHRASE_ACCEPT_THRESHOLD = 50.0
 
 
