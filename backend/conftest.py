@@ -1,9 +1,19 @@
+import contextlib
 import os
 import sys
+import tempfile
+
+# Keep tests away from the developer's real local databases: point the default
+# SQLite database and the session store at a throwaway directory *before* the
+# application modules are imported.
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="trustguard-tests-")
+os.environ.setdefault("TRUSTGUARD_SQLITE_PATH", os.path.join(_TEST_DB_DIR, "trustguard.db"))
+os.environ.setdefault("TRUSTGUARD_SESSION_DB_PATH", os.path.join(_TEST_DB_DIR, "sessions.db"))
 
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+import database
 import pytest
 from database import Base, get_db
 from fastapi.testclient import TestClient
@@ -43,3 +53,18 @@ def client(db_session):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    """Rate-limit counters are process-global; reset them so tests stay independent."""
+    with contextlib.suppress(Exception):  # storage backends without reset support
+        app.state.limiter.reset()
+    yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def default_database_schema():
+    """Some tests use the app's default engine directly; give it a schema."""
+    Base.metadata.create_all(bind=database.engine)
+    yield

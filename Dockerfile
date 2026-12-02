@@ -25,14 +25,22 @@ RUN pip install --no-cache-dir --prefix=/install -r /build/requirements.txt
 # -----------------------------------------------------------------------------
 FROM python:3.11-slim AS runtime
 
+# /app on the path so backend modules can import the shared `ml` package
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
 
-# Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Install only essential runtime packages (curl for healthcheck, libpq5 for PostgreSQL driver).
+# `apt-get upgrade` pulls in Debian security fixes released after the base image was built.
+# pip/setuptools/wheel are only needed to build, and their vendored copies (jaraco.context,
+# pip's pkg_resources from setuptools 70.3.0) fail the Trivy gate, so they are removed here.
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip setuptools wheel \
+    && rm -rf /usr/local/lib/python3.11/ensurepip
 
 # Copy compiled Python packages from builder stage
 COPY --from=builder /install /usr/local
@@ -42,9 +50,7 @@ RUN groupadd -r trustguard && useradd -r -g trustguard -m -d /home/trustguard tr
 
 WORKDIR /app
 
-# Ensure ML artifacts storage directory structure exists with dedicated write permissions for non-root user
-RUN mkdir -p /app/ml/artifacts/production /app/ml/artifacts/candidates /app/ml/artifacts/archive \
-    && chown -R trustguard:trustguard /app
+RUN chown -R trustguard:trustguard /app
 
 # Copy application source, migrations, and entrypoint script
 COPY --chown=trustguard:trustguard backend /app/backend

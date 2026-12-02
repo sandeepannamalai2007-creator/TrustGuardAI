@@ -16,16 +16,23 @@ redis_client = None
 
 try:
     import redis
-    redis_client = redis.Redis(host="localhost", port=6379, db=0, decode_responses=True)
-    # Test connection
+    from config import settings
+    # Use the configured host/credentials (previously hard-coded to localhost without auth,
+    # so in Docker the session store silently fell back to SQLite).
+    redis_client = redis.Redis.from_url(
+        settings.get_redis_url(),
+        decode_responses=True,
+        socket_timeout=settings.REDIS_TIMEOUT,
+        socket_connect_timeout=settings.REDIS_TIMEOUT,
+    )
     redis_client.ping()
     REDIS_CONNECTED = True
-    logger.info("[SUCCESS] Session Manager: Connected to Redis on localhost:6379")
+    logger.info(f"[SUCCESS] Session Manager: Connected to Redis at {settings.REDIS_HOST}:{settings.REDIS_PORT}")
 except (redis.RedisError, ImportError, AttributeError, ConnectionError) as e:
     logger.warning(f"[WARNING] Session Manager: Redis unavailable ({e}). Falling back to local SQLite session store.")
 
 # SQLite Fallback Setup
-DB_PATH = os.path.join(os.path.dirname(__file__), "sessions.db")
+DB_PATH = os.environ.get("TRUSTGUARD_SESSION_DB_PATH") or os.path.join(os.path.dirname(__file__), "sessions.db")
 
 def init_sqlite_store():
     conn = sqlite3.connect(DB_PATH)

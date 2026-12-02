@@ -1,188 +1,167 @@
-# 🛡️ TrustGuard AI — Zero-Trust Continuous Behavioral Authentication
+# 🛡️ TrustGuard AI — Continuous Behavioral Authentication
 
-[![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![CI](https://github.com/sandeepannamalai2007-creator/TrustGuardAI/actions/workflows/ci.yml/badge.svg)](https://github.com/sandeepannamalai2007-creator/TrustGuardAI/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-API-009688.svg)](https://fastapi.tiangolo.com/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-orange.svg)](https://scikit-learn.org/)
-[![Coverage](https://img.shields.io/badge/coverage-90%25-brightgreen.svg)](docs/COVERAGE_REPORT.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-TrustGuard AI is a continuous behavioral-authentication system that evaluates whether the current user still matches their enrolled behavioral profile during an active session. Instead of relying only on authentication at login, it periodically analyzes **keystroke dynamics** and supporting telemetry, combines anomaly detection with personalized profile similarity, and converts the result into a trust score and security state.
+Passwords only check identity once, at login. TrustGuard AI keeps checking **during** the session by comparing how you type right now with your own typing profile: how long you hold each key, and the gaps between keys. When the rhythm stops looking like you, the session escalates step by step and asks you to prove it's you by typing your signature phrase.
 
-> **Security position:** TrustGuard AI is a research/demo continuous-verification layer. It is not intended to replace conventional authentication or MFA.
+> **Security position:** TrustGuard is a research/demo continuous-verification layer. It is meant to sit on top of normal authentication and MFA, not replace them.
 
 ---
 
-## 📐 Architecture & System Flow
+## 📊 Results
+
+All numbers come from `python ml/benchmark.py`, using the standard protocol on the 51-user CMU keystroke dataset. Lower EER (equal error rate) is better. Method and caveats are in [`docs/ML_EVALUATION.md`](docs/ML_EVALUATION.md).
+
+| Approach | EER | AUC |
+|---|---:|---:|
+| Previous core: one Isolation Forest trained on all users | 47.5% | 0.545 |
+| Per-user verifier on 7 free-text window features (continuous check) | 22.8% | 0.840 |
+| **Per-user verifier on raw key-pair timings (typing-signature phrase)** | **9.5%** | **0.954** |
+
+- **Why the change:** a global anomaly detector only learns what *normal human* typing looks like, and an impostor is also a normal human. Verification needs a model **per user**.
+- **Sanity check:** the 9.5% result matches the published figure for this detector on this dataset (Killourhy & Maxion, 2009).
+- **Realistic operating point:** with one fixed threshold and the 15 enrollment attempts the UI collects, a single phrase attempt is wrongly accepted ~34% and wrongly rejected ~19% of the time on held-out users. See the evaluation doc for how this improves with more enrollment data.
+
+---
+
+## 📐 How it works
 
 ```mermaid
 graph TD
-    A[User Workstation] --> B[JavaScript Telemetry Capture]
-    B -->|JWT + feature vector| C[FastAPI Backend]
-    C --> D[Trust Engine]
-    D --> E[Isolation Forest]
-    D --> F[Personalized Mahalanobis Profile]
-    D --> G[Entropy / Bot Checks]
-    E --> H[Composite Trust Score]
-    F --> H
-    G --> H
-    H --> I[Security State Machine]
-    I --> J[NORMAL / SUSPICIOUS / HIGH_RISK / LOCKED]
-    I --> K[Step-Up Re-authentication]
-    H --> L[Audit Logs / Metrics]
+    A[Browser: key down/up timings] -->|every 5 s, JWT| B[FastAPI backend]
+    B --> C{Baseline enrolled?}
+    C -->|no: first 5 windows| D[Build personal baseline]
+    C -->|yes| E[Per-user window verifier]
+    E --> F[Bot checks: zero variance / low entropy]
+    F --> G[Trust score 0-100]
+    G --> H[State machine with hysteresis]
+    H -->|3 low windows| I[SUSPICIOUS -> HIGH_RISK -> LOCKED]
+    I --> J[Step-up: type your signature phrase or PIN]
+    J -->|matches your phrase template| K[Back to NORMAL]
+    G --> L[Hash-chained audit log + Prometheus metrics]
+    B -.-> M[Global Isolation Forest: plausibility, monitoring only]
 ```
 
-### Runtime decision flow
+TrustGuard uses two checks, one passive and one active.
 
-- **Isolation Forest (70%)** provides global anomaly evidence.
-- **Personalized profile similarity (30%)** measures how closely the current behavior matches the user's historical baseline.
-- **Entropy and micro-variance checks** detect highly repetitive automated timing patterns.
-- A **hysteresis-based state machine** prevents a single noisy observation from immediately escalating or de-escalating the session.
+1. **Continuous window check (passive).** Every 5 seconds the browser sends 7 summary features of your last ~20 keystrokes:
+   - average and spread of hold times
+   - average and spread of flight times (gaps between keys)
+   - typing speed
+   - hold/flight ratio
+   - pause frequency
 
-The current profile matcher uses a 7-dimensional behavioral vector: average dwell time, dwell-time variance, average flight time, flight-time variance, typing speed, dwell/flight ratio, and pause count.
+   These are compared with **your** baseline using a scaled-Manhattan verifier (`ml/verifier.py`). This check is deliberately lenient: it rarely interrupts you, but it reacts to big changes such as a different person or a script.
+2. **Typing signature (active).** You type the phrase `trustguard` 15 times to enroll. The exact timing of every key and key pair becomes a personal template. At step-up, one attempt at the phrase is checked against it.
+3. **State machine.** One noisy window doesn't change anything. Three low windows in a row escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`, and two good windows de-escalate. Zero-variance timing (scripted input) locks immediately.
+4. **Adaptation with a poisoning shield.** A window is added to your baseline (up to 50 windows) only if all of these hold, so an attacker can't slowly teach the profile their own rhythm:
+   - the trust score is high
+   - the similarity to your baseline is high
+   - the session is in NORMAL state
+   - several good windows came in a row
 
----
-
-## ✨ Key Features
-
-- 🕵️ **Continuous Verification** — evaluates behavioral telemetry throughout an active session.
-- 🧠 **Hybrid Trust Engine** — combines Isolation Forest anomaly scoring with personalized Mahalanobis profile similarity.
-- 🛡️ **Bot Detection** — detects zero-variance and low-entropy timing patterns.
-- 📈 **Adaptive Thresholds** — adjusts the security threshold using historical behavioral stability.
-- 🚨 **Security State Machine** — `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED` with hysteresis.
-- 🔐 **JWT Session Authentication** — protects telemetry endpoints with session-scoped Bearer tokens.
-- 🔑 **Step-Up Re-authentication** — suspicious sessions can require an additional verification step.
-- 📋 **Audit Ledger** — records session and security events for investigation.
-- 📊 **Prometheus Metrics** — exposes operational metrics for monitoring.
-- 🧹 **Profile Poisoning Protection** — trusted observations are required before behavioral baselines are adapted, with drift controls.
-- 🐳 **Docker Support** — production-oriented containerization with a non-root runtime user.
-- 🧪 **Automated Testing** — backend and frontend tests with coverage reporting.
+The same feature definitions are used for training and live inference (`ml/features.py` ↔ `windowFeatures()` in `frontend/modules/capture.js`), and tests check that they match.
 
 ---
 
-## 🧪 Model Evaluation Status
+## ✨ Features
 
-TrustGuard includes a session-disjoint, cross-subject evaluation pipeline for comparing Isolation Forest, Mahalanobis distance, One-Class SVM, and hybrid candidates on the CMU keystroke dataset.
-
-**Important:** performance numbers from earlier model versions are intentionally **not presented as current production metrics**. The repository previously contained conflicting model metadata and evaluation results. The current production metadata therefore marks biometric performance as `PENDING_FRESH_EVALUATION` until the exact runtime pipeline is evaluated end-to-end.
-
-Run the evaluation pipeline after installing the dependencies:
-
-```bash
-python ml/evaluate_model.py
-```
-
-Only metrics generated from the current production inference path should be reported in the final resume/README benchmark table.
-
-See [`docs/ML_EVALUATION.md`](docs/ML_EVALUATION.md) for the evaluation methodology.
+- 🧠 **Per-user keystroke verification**: explainable scores, with each response naming the features that differ most from your baseline.
+- 🔏 **Typing-signature enrollment and behavioural step-up**, with a PIN fallback.
+- 🚨 **Security state machine** with hysteresis and step-up re-authentication.
+- 🤖 **Bot detection** for zero-variance and low-entropy timing.
+- 🔐 **Session-scoped JWTs.** Every request checks that the token's user and session match.
+- 📋 **Tamper-evident audit log.** Events are linked with a SHA-256 hash chain, and there's a verification endpoint.
+- 📊 **Prometheus metrics**, structured JSON logs, request correlation IDs, rate limiting.
+- 🐳 **Docker setup:** non-root runtime user, Postgres and Redis via Compose, Alembic migrations on startup.
+- 🧪 **CI:**
+  - 66 Python tests and 6 frontend tests
+  - Ruff linting, pip-audit, Gitleaks and Trivy
+  - a Docker smoke test
 
 ---
 
-## 📂 Project Structure
+## 📂 Project structure
 
 ```text
 TrustGuardAI/
-├── .github/workflows/       # CI/CD and security checks
-├── backend/
-│   ├── main.py              # FastAPI routes and application lifecycle
-│   ├── config.py            # Environment/configuration management
-│   ├── auth.py              # JWT authentication
-│   ├── metrics.py           # Prometheus metrics
-│   ├── database.py          # Database configuration
-│   ├── db_models.py         # SQLAlchemy models
-│   ├── crud.py              # Database operations
-│   ├── session_manager.py   # Session storage
-│   ├── trust_engine.py      # Trust scoring and security states
-│   └── profile_matcher.py   # Personalized Mahalanobis comparison
+├── backend/                  # FastAPI service (tests live next to the code: test_*.py)
+│   ├── main.py               # routes: sessions, features, step-up, typing signature, admin
+│   ├── trust_engine.py       # trust score, bot checks, security state machine
+│   ├── profile_matcher.py    # per-user window verification
+│   ├── profile_service.py    # enrollment + poisoning-shielded adaptation
+│   ├── auth.py, config.py    # JWT auth, settings
+│   ├── db_models.py, crud.py # SQLAlchemy models and queries
+│   ├── audit_service.py      # hash-chained audit log
+│   └── metrics.py            # Prometheus metrics
 ├── ml/
-│   ├── train_model.py       # Production-compatible model training
-│   ├── evaluate_model.py    # Biometric evaluation pipeline
-│   ├── preprocess.py        # 7D feature engineering
-│   ├── predictor.py         # Production ML inference
-│   ├── model.pkl            # Serialized Isolation Forest
-│   ├── scaler.pkl           # Matching StandardScaler
-│   └── artifacts/           # Model registry metadata
-├── frontend/
-│   ├── capture.html         # Security dashboard
-│   ├── style.css            # Dashboard styling
-│   └── script.js            # Telemetry collection and UI logic
-├── tests/                   # Automated tests
-├── docs/                    # Evaluation and coverage documentation
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-└── README.md
+│   ├── features.py           # single definition of all features (train = serve)
+│   ├── verifier.py           # per-user scaled-Manhattan verifier
+│   ├── benchmark.py          # reproducible CMU benchmark -> evaluation_results/
+│   ├── predictor.py          # global plausibility model (monitoring only)
+│   ├── train_model.py        # trains the plausibility model
+│   └── data/                 # CMU DSL-StrongPassword dataset
+├── frontend/                 # dashboard (index.html, script.js, modules/)
+├── alembic/                  # database migrations
+├── docs/                     # ML evaluation, API reference, privacy notes
+├── Dockerfile, docker-compose.yml
+└── requirements.txt, requirements-dev.txt
 ```
-
-> Local SQLite databases are runtime artifacts and should not contain real user biometric data in a public repository.
 
 ---
 
-## 🚀 Getting Started
-
-### 1. Clone and install
+## 🚀 Getting started
 
 ```bash
 git clone https://github.com/sandeepannamalai2007-creator/TrustGuardAI.git
 cd TrustGuardAI
 
 python -m venv venv
+source venv/bin/activate          # Windows: .\venv\Scripts\activate
+pip install -r requirements-dev.txt
 
-# Windows
-.\venv\Scripts\activate
-
-# Linux/macOS
-source venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-### 2. Run the backend
-
-```bash
+alembic upgrade head              # creates the local SQLite database
 python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-### 3. Run the frontend
+Serve `frontend/` with any static server on port 5500 (for example VS Code Live Server, or `python -m http.server 5500` inside `frontend/`) and open `http://127.0.0.1:5500/index.html`. Then:
 
-Serve `frontend/` with a local static server such as VS Code Live Server and open `capture.html`.
+1. **Start Session** and type normally in the workstation box for about 30 seconds. The first 5 windows build your baseline.
+2. In **Typing Signature**, type `trustguard` 15 times to enroll your phrase template.
+3. Let someone else type, or use the **Erratic Attacker** / **Script Bot** simulator, and watch the trust score and state react.
+4. When the step-up dialog appears, type your phrase to restore the session.
 
-### 4. Run tests
-
-```bash
-python -m pytest --verbose
-```
-
-### 5. Docker
-
-For the containerized deployment path:
+**Tests, lint and benchmark:**
 
 ```bash
-docker compose up --build
+python -m pytest --cov=backend --cov=ml     # Python tests + coverage
+node --test frontend/test_modules.test.js   # frontend tests
+ruff check backend/ ml/ alembic/ --ignore E501,E402
+python ml/benchmark.py                      # regenerates the results above
 ```
 
-Configure production secrets through environment variables. Never commit real credentials to the repository.
+**Docker:** `docker compose up --build`. Production secrets must come from environment variables; see `.env.example`.
 
 ---
 
-## 🔒 Security & Privacy
+## 🔒 Security & privacy
 
-TrustGuard processes behavioral telemetry such as keystroke timing and mouse-related signals. A production deployment should apply data minimization, retention limits, access controls, encryption, and appropriate user consent.
+TrustGuard stores timing statistics and per-user templates, never the text you type. The phrase template contains only the timing of the fixed phrase `trustguard`. A production deployment still needs consent, data minimisation, retention limits and encryption at rest. See [`docs/PRIVACY_AND_DATA_HANDLING.md`](docs/PRIVACY_AND_DATA_HANDLING.md) and [`SECURITY.md`](SECURITY.md).
 
-Production secrets must be supplied through environment variables or a secret manager. Development PINs or JWT defaults must never be treated as production credentials.
-
-See [`SECURITY.md`](SECURITY.md) for vulnerability reporting guidance.
-
----
+**Known gaps** (planned next):
+- `/session/start` trusts the `user_id` it is given, because there is no password login yet.
+- The step-up PIN is shared rather than per user.
 
 ## ⚠️ Limitations
 
-- Behavioral patterns can change because of fatigue, stress, hardware, environment, or user context.
-- Behavioral authentication can produce false positives and false negatives.
-- The current evaluation pipeline must be rerun whenever the production feature/model pipeline changes.
-- The system is a continuous-verification layer, not a replacement for primary authentication or MFA.
-
----
+- Typing rhythm changes with keyboard, fatigue, stress and injury, so false rejects happen. The step-up path exists for exactly this.
+- The benchmark uses a fixed password typed in a lab. Browser free-text typing is noisier, and no evaluation on real users of this app has been done yet.
+- Impostors in the benchmark don't try to imitate the victim. Deliberate imitation would raise false accepts.
 
 ## 📄 License
 
-This project is licensed under the MIT License. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).

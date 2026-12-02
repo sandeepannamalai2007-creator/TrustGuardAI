@@ -36,6 +36,10 @@ jobs:
       run: |
         ruff check backend/ ml/ alembic/ --ignore E501,E402
 
+    - name: Run Frontend Unit Tests
+      run: |
+        node --test frontend/test_modules.test.js
+
     - name: Run Pytest Suite with Coverage
       env:
         TRUSTGUARD_JWT_SECRET: "ci-test-jwt-secret-key-123456789012345"
@@ -98,7 +102,7 @@ jobs:
 
     - name: Verify Non-Root User Execution
       run: |
-        USER_ID=$(docker run --rm trustguard-api:latest whoami)
+        USER_ID=$(docker run --rm --entrypoint whoami trustguard-api:latest)
         echo "Container user: $USER_ID"
         if [ "$USER_ID" = "root" ]; then
           echo "FAIL: Container is running as root!"
@@ -119,6 +123,7 @@ jobs:
         REDIS_PASSWORD: "redis_secure_pass"
         ALLOWED_ORIGINS: "http://localhost:8000,http://127.0.0.1:8000"
         ENABLE_HTTPS_REDIRECT: "false"
+        ALLOW_INSECURE_HTTP: "true"   # smoke test talks plain HTTP to the container
         TRUSTED_PROXIES: "127.0.0.1"
       run: |
         docker compose up -d --build

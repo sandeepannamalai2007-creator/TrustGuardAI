@@ -19,6 +19,7 @@ export let clickCount = 0;
 export let activeTypingTime = 0;
 
 let keyDownTime = 0;
+const keyDownTimes = new Map();   // event.code -> keydown timestamp (handles overlapping keys)
 let previousKeyUp = 0;
 export let typingStartTime = 0;
 
@@ -38,6 +39,39 @@ export function standardDeviation(arr) {
     if (arr.length === 0) return 0;
     const avg = average(arr);
     return Math.sqrt(average(arr.map(v => (v - avg) ** 2)));
+}
+
+/** Sample standard deviation (n - 1), matching pandas/NumPy ddof=1 used in training. */
+export function sampleStandardDeviation(arr) {
+    if (arr.length < 2) return 0;
+    const avg = average(arr);
+    return Math.sqrt(arr.reduce((s, v) => s + (v - avg) ** 2, 0) / (arr.length - 1));
+}
+
+// Must match ml/features.py (PAUSE_THRESHOLD_MS, PAUSE_UNIT).
+export const PAUSE_THRESHOLD_MS = 200;
+export const PAUSE_UNIT = 10;
+
+/**
+ * The 7D window feature payload sent to the backend. This is the ONLY place the
+ * features are computed, and every definition mirrors ml/features.py so the model
+ * sees the same inputs in production as in training:
+ *   - typing speed = keys / (sum of hold times + sum of flight times), i.e. speed
+ *     while actively typing (long breaks > 2 s are not flights)
+ *   - pause_frequency = pauses (> 200 ms) per 10 key transitions
+ */
+export function windowFeatures(dwells = dwellTimes, flights = flightTimes) {
+    const activeSeconds = (dwells.reduce((a, b) => a + b, 0) + flights.reduce((a, b) => a + b, 0)) / 1000;
+    const pauses = flights.filter(f => f > PAUSE_THRESHOLD_MS).length;
+    return {
+        avg_dwell_time_ms: average(dwells),
+        std_dwell_time_ms: sampleStandardDeviation(dwells),
+        avg_flight_time_ms: average(flights),
+        std_flight_time_ms: sampleStandardDeviation(flights),
+        typing_speed_cps: activeSeconds > 0 ? dwells.length / activeSeconds : 0,
+        pause_frequency: flights.length ? PAUSE_UNIT * pauses / flights.length : 0,
+        pause_count: pauses,
+    };
 }
 
 // -----------------------------------------------------------------------
@@ -80,6 +114,7 @@ export function resetCapture() {
     clickCount = 0;
     activeTypingTime = 0;
     keyDownTime = 0;
+    keyDownTimes.clear();
     previousKeyUp = 0;
     typingStartTime = 0;
     lastMouseX = 0;
@@ -101,14 +136,16 @@ export function initCapture(logTelemetry) {
     if (!typingArea) return;
 
     typingArea.addEventListener("keydown", (event) => {
-        keyDownTime = Date.now();
+        if (event.repeat) return;
+        keyDownTime = performance.now();
+        keyDownTimes.set(event.code, keyDownTime);
         if (typingStartTime === 0) {
             typingStartTime = keyDownTime;
             logTelemetry("Biometric collection started.", "system");
         }
 
         if (previousKeyUp !== 0) {
-            const flight = keyDownTime - previousKeyUp;
+            const flight = Math.round(keyDownTime - previousKeyUp);
             if (flight > 0 && flight < 2000) {
                 if (flightDisplay) flightDisplay.textContent = flight + " ms";
                 pushFeature(flightTimes, flightTimestamps, flight, 20);
@@ -122,17 +159,19 @@ export function initCapture(logTelemetry) {
     });
 
     typingArea.addEventListener("keyup", (event) => {
-        const keyUpTime = Date.now();
-        const dwell = keyUpTime - keyDownTime;
+        const downAt = keyDownTimes.get(event.code);
+        if (downAt === undefined) return;
+        keyDownTimes.delete(event.code);
+        const keyUpTime = performance.now();
+        const dwell = Math.round(keyUpTime - downAt);
 
         if (dwellDisplay) dwellDisplay.textContent = dwell + " ms";
         pushFeature(dwellTimes, dwellTimestamps, dwell, 20);
         previousKeyUp = keyUpTime;
-        activeTypingTime += (keyUpTime - keyDownTime);
+        activeTypingTime += dwell;
         totalCharacters++;
 
-        const activeTypingSeconds = Math.max(activeTypingTime / 1000, 1);
-        const cps = (totalCharacters / activeTypingSeconds).toFixed(2);
+        const cps = windowFeatures().typing_speed_cps.toFixed(2);
         if (speedDisplay) speedDisplay.textContent = cps + " cps";
         logTelemetry(`KEY_UP [${event.key}] | Dwell: ${dwell}ms | Speed: ${cps}cps`, "success");
     });

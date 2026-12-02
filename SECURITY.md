@@ -12,7 +12,7 @@ TrustGuard AI enforces a strict separation between end-user biometric re-authent
 |---|---|---|---|---|
 | **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start`, required in `Authorization` header for `/session/features` |
 | **Step-Up Challenge** | User Re-Auth PIN | `TRUSTGUARD_STEP_UP_PIN` | `9999` | Restores workstation status from `SUSPICIOUS`/`HIGH_RISK` back to `NORMAL` |
-| **Admin Controls & Audit** | Admin Security PIN | `TRUSTGUARD_ADMIN_PIN` | `1234` | Unlocks raw database audit ledger, force lock/unlock, CSV compliance export, and ML retrain |
+| **Admin Controls & Audit** | Admin Security PIN | `TRUSTGUARD_ADMIN_PIN` | `1234` | Unlocks raw database audit ledger, force lock/unlock, and CSV compliance export |
 
 ### Startup Security Warnings
 On application startup, FastAPI evaluates environment variables and outputs a `CRITICAL` security audit log if production deployments rely on insecure defaults:

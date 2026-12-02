@@ -22,9 +22,6 @@ class MetricsCollector:
         self.session_locks = 0
         self.admin_overrides = 0
         self.model_prediction_count = 0
-        self.retraining_attempts = 0
-        self.retraining_rejections = 0
-        self.model_rollbacks = 0
 
         # Trust score distribution buckets
         self.trust_score_buckets = {
@@ -83,16 +80,6 @@ class MetricsCollector:
             else:
                 self.trust_score_buckets["80_100"] += 1
 
-    def record_retraining_attempt(self, success: bool = True):
-        with self._lock:
-            self.retraining_attempts += 1
-            if not success:
-                self.retraining_rejections += 1
-
-    def record_model_rollback(self):
-        with self._lock:
-            self.model_rollbacks += 1
-
     def generate_prometheus_output(self) -> str:
         lines = [
             "# HELP trustguard_http_requests_total Total HTTP requests.",
@@ -136,15 +123,6 @@ class MetricsCollector:
                     "# HELP trustguard_model_predictions_total Total ML model trust score predictions.",
                     "# TYPE trustguard_model_predictions_total counter",
                     f"trustguard_model_predictions_total {self.model_prediction_count}",
-                    "# HELP trustguard_model_retrain_attempts_total Total model retraining attempts.",
-                    "# TYPE trustguard_model_retrain_attempts_total counter",
-                    f"trustguard_model_retrain_attempts_total {self.retraining_attempts}",
-                    "# HELP trustguard_model_retrain_rejections_total Total model retraining performance rejections.",
-                    "# TYPE trustguard_model_retrain_rejections_total counter",
-                    f"trustguard_model_retrain_rejections_total {self.retraining_rejections}",
-                    "# HELP trustguard_model_rollbacks_total Total model rollbacks executed.",
-                    "# TYPE trustguard_model_rollbacks_total counter",
-                    f"trustguard_model_rollbacks_total {self.model_rollbacks}",
                 ]
             )
 

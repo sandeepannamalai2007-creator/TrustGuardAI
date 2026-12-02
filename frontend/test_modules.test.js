@@ -61,3 +61,13 @@ test('fetchWithTimeout() aborts on timeout', async () => {
         { name: 'AbortError' }
     );
 });
+
+test('windowFeatures() mirrors ml/features.py definitions', async () => {
+    const { windowFeatures } = await import('./modules/capture.js');
+    const f = windowFeatures([100, 100, 100, 100, 100], [100, 300, 100, 300]);
+    assert.equal(f.pause_frequency, 5);          // 2 pauses (>200 ms) per 4 transitions -> 5 per 10
+    assert.equal(f.pause_count, 2);
+    assert.ok(Math.abs(f.typing_speed_cps - 5 / 1.3) < 1e-9);   // keys / (holds + flights)
+    assert.equal(f.std_dwell_time_ms, 0);
+    assert.ok(Math.abs(f.std_flight_time_ms - Math.sqrt(40000 / 3)) < 1e-9);  // sample SD (n - 1)
+});

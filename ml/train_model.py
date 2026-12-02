@@ -24,7 +24,10 @@ FEATURE_NAMES = [
 
 
 def train_production_model(dataset_path: str | None = None):
-    """Train the same 7D Isolation Forest pipeline used by production inference."""
+    """Train the global plausibility model (7D Isolation Forest) used for monitoring.
+
+    This model does not decide identity - see ml/verifier.py and ml/benchmark.py.
+    """
     dataset_path = dataset_path or os.path.join(BASE_DIR, "data", "DSL-StrongPasswordData.csv")
 
     logger.info("Loading dataset: %s", dataset_path)
@@ -66,34 +69,32 @@ def train_production_model(dataset_path: str | None = None):
             {
                 "p_min": round(p_min, 8),
                 "p_max": round(p_max, 8),
-                "selected_architecture": "Isolation Forest (Global Anomaly Detection)",
-                "selected_feature_variant": "7D Extended Telemetry",
+                "model": "Isolation Forest (global plausibility, monitoring only)",
+                "feature_variant": "7D window features (ml/features.py)",
             },
             f,
             indent=2,
         )
 
     metadata = {
-        "model_version": "local-retrain",
-        "inference_model": "Isolation Forest",
-        "profile_model": "Mahalanobis Distance",
-        "feature_variant": "7D Extended Telemetry",
+        "model_version": "global-plausibility-v2",
+        "role": "Global plausibility score shown on the dashboard; does not affect trust or security state",
+        "identity_model": "Per-user scaled Manhattan verifier (ml/verifier.py)",
+        "feature_variant": "7D window features (ml/features.py)",
         "feature_indices": list(range(7)),
         "feature_names": FEATURE_NAMES,
-        "training_samples": int(len(X_train)),
+        "training_samples": len(X_train),
         "training_users": int(dataset["subject"].nunique()) if "subject" in dataset.columns else None,
         "contamination": 0.05,
         "random_seed": 42,
-        "production_eer": None,
-        "production_auc": None,
-        "metrics_status": "PENDING_FRESH_EVALUATION",
+        "identity_metrics": "see ml/evaluation_results/benchmark.json (python ml/benchmark.py)",
     }
     with open(metadata_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
 
     logger.info("Model saved: %s", model_path)
     logger.info("Scaler saved: %s", scaler_path)
-    logger.info("Production artifacts are internally consistent; biometric metrics require evaluate_model.py.")
+    logger.info("Production artifacts are internally consistent; identity metrics come from ml/benchmark.py.")
 
 
 if __name__ == "__main__":

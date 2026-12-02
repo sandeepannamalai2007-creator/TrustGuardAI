@@ -1,4 +1,7 @@
-from db_models import BehaviorProfile, ExamSession, Student, TrustLog
+import json
+from datetime import UTC, datetime
+
+from db_models import BehaviorProfile, ExamSession, PhraseTemplate, Student, TrustLog
 from sqlalchemy.orm import Session
 
 
@@ -58,13 +61,15 @@ def add_enrollment_sample_to_buffer(
     avg_flight_time: float,
     typing_speed: float,
     mouse_velocity: float,
+    feature_vector: list[float] | None = None,
 ):
     buf_sample = EnrollmentBuffer(
         student_id=student_id,
         avg_dwell_time=avg_dwell_time,
         avg_flight_time=avg_flight_time,
         typing_speed=typing_speed,
-        mouse_velocity=mouse_velocity
+        mouse_velocity=mouse_velocity,
+        feature_vector=json.dumps(feature_vector) if feature_vector is not None else None,
     )
     db.add(buf_sample)
     db.commit()
@@ -84,6 +89,7 @@ def create_behavior_profile(
     avg_flight_time: float,
     typing_speed: float,
     mouse_velocity: float,
+    baseline_vectors: list[list[float]] | None = None,
 ):
     profile = BehaviorProfile(
         student_id=student_id,
@@ -93,7 +99,8 @@ def create_behavior_profile(
         mouse_velocity=mouse_velocity,
         sample_count=5,
         enrollment_count=5,
-        enrollment_status="BASELINE_READY"
+        enrollment_status="BASELINE_READY",
+        baseline_vectors=json.dumps(baseline_vectors) if baseline_vectors else None,
     )
 
     db.add(profile)
@@ -217,6 +224,46 @@ def get_student_feature_history(db: Session, student_id: int):
         .filter(TrustLog.trust_score >= 50.0)  # Filter out bot/anomaly samples to prevent poisoning
         .all()
     )
+
+
+MAX_BASELINE_VECTORS = 50
+
+
+def get_baseline_vectors(profile: BehaviorProfile) -> list[list[float]]:
+    if not profile or not profile.baseline_vectors:
+        return []
+    try:
+        return json.loads(profile.baseline_vectors)
+    except ValueError:
+        return []
+
+
+def append_baseline_vector(db: Session, profile: BehaviorProfile, vector: list[float]):
+    """Add a trusted window to the user's baseline, keeping the newest MAX_BASELINE_VECTORS."""
+    vectors = get_baseline_vectors(profile)
+    vectors.append([float(v) for v in vector])
+    profile.baseline_vectors = json.dumps(vectors[-MAX_BASELINE_VECTORS:])
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+def get_phrase_template(db: Session, student_id: int):
+    return db.query(PhraseTemplate).filter(PhraseTemplate.student_id == student_id).first()
+
+
+def save_phrase_template(db: Session, student_id: int, phrase: str, template: dict, n_samples: int):
+    row = get_phrase_template(db, student_id)
+    if row is None:
+        row = PhraseTemplate(student_id=student_id)
+        db.add(row)
+    row.phrase = phrase
+    row.template = json.dumps(template)
+    row.n_samples = n_samples
+    row.created_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+    db.refresh(row)
+    return row
 
 
 def get_security_audit_logs(db: Session, limit: int = 50):

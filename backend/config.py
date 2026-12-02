@@ -1,7 +1,9 @@
 import os
 import urllib.parse
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -49,7 +51,7 @@ class Settings(BaseSettings):
     # Rate Limiting & Security
     # Includes common VS Code Live Server defaults so the frontend can call
     # the local API during development without CORS failures.
-    ALLOWED_ORIGINS: list[str] = [
+    ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost",
         "http://127.0.0.1",
         "http://localhost:8000",
@@ -65,10 +67,25 @@ class Settings(BaseSettings):
     RATE_LIMIT_AUTH: str = "5/minute"
     RATE_LIMIT_ADMIN_OVERRIDE: str = "10/minute"
     RATE_LIMIT_EXPORT: str = "5/minute"
-    TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
+    TRUSTED_PROXIES: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
     ENABLE_HTTPS_REDIRECT: bool = os.environ.get("ENABLE_HTTPS_REDIRECT", "false").lower() == "true"
+    # Explicit opt-out for production-mode runs without TLS (local Docker smoke tests,
+    # or TLS terminated by a reverse proxy in front of the container).
+    ALLOW_INSECURE_HTTP: bool = os.environ.get("ALLOW_INSECURE_HTTP", "false").lower() == "true"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @field_validator("ALLOWED_ORIGINS", "TRUSTED_PROXIES", mode="before")
+    @classmethod
+    def _split_list(cls, value):
+        """Accept comma-separated env values (as in .env.example / CI) as well as JSON lists."""
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("["):
+                import json
+                return json.loads(value)
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
 
 
 settings = Settings()
@@ -90,8 +107,8 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
         errors.append("Production requires a non-empty DATABASE_URL.")
     if "null" in s.ALLOWED_ORIGINS or "*" in s.ALLOWED_ORIGINS:
         errors.append("Production ALLOWED_ORIGINS cannot contain 'null' or '*'. Must specify explicit production domain.")
-    if not s.ENABLE_HTTPS_REDIRECT:
-        errors.append("Production requires ENABLE_HTTPS_REDIRECT=True.")
+    if not s.ENABLE_HTTPS_REDIRECT and not s.ALLOW_INSECURE_HTTP:
+        errors.append("Production requires ENABLE_HTTPS_REDIRECT=True (or ALLOW_INSECURE_HTTP=true when TLS is terminated upstream).")
     if not s.REDIS_HOST:
         errors.append("Production requires REDIS_HOST to be configured.")
     if not s.REDIS_PASSWORD:
@@ -104,7 +121,7 @@ def validate_production_config(settings_obj: Settings | None = None) -> bool:
     try:
         import redis
         redis.Redis.from_url(s.get_redis_url(), socket_timeout=s.REDIS_TIMEOUT, socket_connect_timeout=s.REDIS_TIMEOUT).ping()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         errors.append(f"Production Redis connection/auth check failed: {e}")
 
     if errors:

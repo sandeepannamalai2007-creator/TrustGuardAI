@@ -7,8 +7,6 @@ from ml.predictor import predict_trust_score
 logger = logging.getLogger(__name__)
 
 BOT_STD_THRESHOLD = 2.0
-AI_WEIGHT = 0.7
-SIMILARITY_WEIGHT = 0.3
 MIN_KEYSTROKES_FOR_BIOMETRICS = 5
 
 
@@ -48,10 +46,16 @@ def calculate_trust_score(
     similarity_score=100
 ):
     """
-    Calculate the final trust score by combining:
-    1. AI model prediction
-    2. Behaviour profile similarity
-    3. Shannon entropy and micro-variance bot checks
+    Final trust score for one window.
+
+    Identity is decided by the user's own profile: ``similarity_score`` comes from
+    the per-user verifier (profile_matcher.compare_with_profile). A global model
+    trained on everyone's typing cannot tell users apart - on the CMU benchmark it
+    scored ~47% EER versus ~23% for the per-user model, and blending it in only
+    made results worse (ml/benchmark.py) - so it no longer contributes here.
+
+    On top of that, zero-variance timing (scripted input) is rejected outright and
+    low timing entropy is penalised.
     """
     entropy_penalty = 1.0
 
@@ -65,28 +69,28 @@ def calculate_trust_score(
             logger.warning(f"[SECURITY ALERT] Synthetic bot detected! std_dwell={std_dwell:.2f}ms, std_flight={std_flight:.2f}ms")
             return 0.0
 
-        # Calculate Shannon entropy over timing vector
         timing_vector = [avg_dwell, std_dwell, avg_flight, std_flight]
         entropy_val = calculate_shannon_entropy(timing_vector)
         if entropy_val < 0.5:
             entropy_penalty = max(0.5, entropy_val)
             logger.warning(f"[SECURITY ALERT] Low Shannon entropy detected: {entropy_val:.3f}")
 
+    return round(float(similarity_score) * entropy_penalty, 2)
+
+
+def global_plausibility(features) -> float | None:
+    """Global Isolation Forest score (0-100), reported for monitoring only.
+
+    It answers "does this look like ordinary human typing?" and is shown on the
+    dashboard, but it does not affect the trust score or security state.
+    """
     from ml.predictor import MLModelUnavailableException
 
     try:
-        ai_score = predict_trust_score(features)
+        return float(predict_trust_score(features))
     except MLModelUnavailableException as e:
-        logger.warning(f"[SECURITY DEGRADED] ML model unavailable ({e}). Enforcing fail-closed degraded score of 35.0.")
-        ai_score = 35.0
-
-    final_score = (
-        ai_score * AI_WEIGHT +
-        similarity_score * SIMILARITY_WEIGHT
-    ) * entropy_penalty
-
-
-    return round(final_score, 2)
+        logger.warning(f"[MONITORING] Global plausibility model unavailable ({e}).")
+        return None
 
 
 
@@ -137,12 +141,14 @@ def update_security_state(session: dict, trust_score: float, adaptive_threshold:
         high_trust_count += 1
         low_trust_count = 0
         
-        if high_trust_count >= DEESCALATION_THRESHOLD:
+        if high_trust_count >= DEESCALATION_THRESHOLD and current_state != "NORMAL":
             if current_state == "HIGH_RISK":
                 current_state = "SUSPICIOUS"
             elif current_state == "SUSPICIOUS":
                 current_state = "NORMAL"
                 session["step_up_completed"] = False
+            # Only reset after an actual de-escalation; in NORMAL the streak keeps
+            # growing, which is what the profile poisoning shield relies on.
             high_trust_count = 0
 
     session["security_state"] = current_state
@@ -160,4 +166,4 @@ def is_step_up_required(session: dict) -> bool:
     """
     state = session.get("security_state", "NORMAL")
     step_up_done = session.get("step_up_completed", False)
-    return state in ("SUSPICIOUS", "HIGH_RISK") and not step_up_done
+    return state in ("SUSPICIOUS", "HIGH_RISK") and not step_up_done

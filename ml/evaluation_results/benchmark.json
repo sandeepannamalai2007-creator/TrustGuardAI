@@ -1,0 +1,126 @@
+{
+  "dataset": "CMU DSL-StrongPasswordData (51 subjects x 400 repetitions)",
+  "protocol": {
+    "enrollment": "first 200 repetitions of the subject",
+    "genuine_test": "last 200 repetitions of the subject (later sessions)",
+    "impostor_test": "first 5 repetitions of each of the other 50 subjects",
+    "aggregation": "EER and AUC per subject, averaged over subjects"
+  },
+  "detectors": [
+    {
+      "role": "previous",
+      "detector": "Global Isolation Forest (all users)",
+      "features": "7D window",
+      "eer_percent": 47.5,
+      "eer_sd_percent": 16.9,
+      "auc": 0.545
+    },
+    {
+      "role": "previous",
+      "detector": "0.7 x global IF + 0.3 x personal profile",
+      "features": "7D window",
+      "eer_percent": 43.2,
+      "eer_sd_percent": 15.8,
+      "auc": 0.609
+    },
+    {
+      "role": "current",
+      "detector": "Per-user scaled Manhattan",
+      "features": "7D window",
+      "eer_percent": 22.8,
+      "eer_sd_percent": 11.2,
+      "auc": 0.84
+    },
+    {
+      "role": "rejected",
+      "detector": "Per-user scaled Manhattan + global plausibility gate",
+      "features": "7D window",
+      "eer_percent": 25.0,
+      "eer_sd_percent": 11.1,
+      "auc": 0.82
+    },
+    {
+      "role": "alternative",
+      "detector": "Per-user Mahalanobis",
+      "features": "31D phrase timings",
+      "eer_percent": 11.0,
+      "eer_sd_percent": 6.4,
+      "auc": 0.946
+    },
+    {
+      "role": "alternative",
+      "detector": "Per-user Isolation Forest",
+      "features": "31D phrase timings",
+      "eer_percent": 8.7,
+      "eer_sd_percent": 6.6,
+      "auc": 0.963
+    },
+    {
+      "role": "current",
+      "detector": "Per-user scaled Manhattan",
+      "features": "31D phrase timings",
+      "eer_percent": 9.5,
+      "eer_sd_percent": 7.0,
+      "auc": 0.954
+    }
+  ],
+  "operating_point_threshold_50": {
+    "note": "verifier margins tuned on subjects 1-25; reported on held-out subjects 26-51",
+    "phrase_margin": 1.85,
+    "window_margin": 3.5,
+    "phrase": [
+      {
+        "enrollment_samples": 10,
+        "far_percent": 36.6,
+        "frr_percent": 21.7
+      },
+      {
+        "enrollment_samples": 15,
+        "far_percent": 33.8,
+        "frr_percent": 19.0
+      },
+      {
+        "enrollment_samples": 20,
+        "far_percent": 30.5,
+        "frr_percent": 21.0
+      },
+      {
+        "enrollment_samples": 50,
+        "far_percent": 23.8,
+        "frr_percent": 19.2
+      },
+      {
+        "enrollment_samples": 200,
+        "far_percent": 23.5,
+        "frr_percent": 5.3
+      }
+    ],
+    "window": [
+      {
+        "enrollment_samples": 10,
+        "far_percent": 67.3,
+        "frr_percent": 38.8
+      },
+      {
+        "enrollment_samples": 15,
+        "far_percent": 68.0,
+        "frr_percent": 22.8
+      },
+      {
+        "enrollment_samples": 20,
+        "far_percent": 67.8,
+        "frr_percent": 18.8
+      },
+      {
+        "enrollment_samples": 50,
+        "far_percent": 65.0,
+        "frr_percent": 11.4
+      },
+      {
+        "enrollment_samples": 200,
+        "far_percent": 64.3,
+        "frr_percent": 0.5
+      }
+    ]
+  }
+}

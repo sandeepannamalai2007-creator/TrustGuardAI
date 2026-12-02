@@ -33,6 +33,8 @@ def get_url():
         url = f"sqlite:///{sqlite_path}"
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
+    # SQLAlchemy 2.1 defaults postgresql:// to psycopg 3; this project ships psycopg2.
+    url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
     return url
 
 

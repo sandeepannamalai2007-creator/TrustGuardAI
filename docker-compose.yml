@@ -28,6 +28,9 @@ services:
     image: redis:7-alpine
     container_name: trustguard-redis
     command: redis-server --requirepass ${REDIS_PASSWORD}
+    environment:
+      # needed inside the container by the healthcheck's redis-cli
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
@@ -67,6 +70,7 @@ services:
       - REDIS_TIMEOUT=${REDIS_TIMEOUT:-2.0}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - ENABLE_HTTPS_REDIRECT=${ENABLE_HTTPS_REDIRECT}
+      - ALLOW_INSECURE_HTTP=${ALLOW_INSECURE_HTTP:-false}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES}
     security_opt:
       - no-new-privileges:true
