@@ -1,7 +1,9 @@
 import os
 import urllib.parse
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -49,7 +51,7 @@ class Settings(BaseSettings):
     # Rate Limiting & Security
     # Includes common VS Code Live Server defaults so the frontend can call
     # the local API during development without CORS failures.
-    ALLOWED_ORIGINS: list[str] = [
+    ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = [
         "http://localhost",
         "http://127.0.0.1",
         "http://localhost:8000",
@@ -65,10 +67,22 @@ class Settings(BaseSettings):
     RATE_LIMIT_AUTH: str = "5/minute"
     RATE_LIMIT_ADMIN_OVERRIDE: str = "10/minute"
     RATE_LIMIT_EXPORT: str = "5/minute"
-    TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
+    TRUSTED_PROXIES: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
     ENABLE_HTTPS_REDIRECT: bool = os.environ.get("ENABLE_HTTPS_REDIRECT", "false").lower() == "true"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @field_validator("ALLOWED_ORIGINS", "TRUSTED_PROXIES", mode="before")
+    @classmethod
+    def _split_list(cls, value):
+        """Accept comma-separated env values (as in .env.example / CI) as well as JSON lists."""
+        if isinstance(value, str):
+            value = value.strip()
+            if value.startswith("["):
+                import json
+                return json.loads(value)
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
 
 
 settings = Settings()
