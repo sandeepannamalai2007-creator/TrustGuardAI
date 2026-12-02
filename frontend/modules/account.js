@@ -13,7 +13,16 @@ export function getCredentials() {
     };
 }
 
-export function initAccountUI() {
+export function initAccountUI(onSignIn = () => {}) {
+    // Pressing Enter in the header sign-in fields starts the session.
+    const signInForm = document.getElementById("signInForm");
+    signInForm?.addEventListener("submit", (event) => event.preventDefault());
+    for (const id of ["userIdInput", "passwordInput"]) {
+        document.getElementById(id)?.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") { event.preventDefault(); onSignIn(); }
+        });
+    }
+
     const modal = document.getElementById("registerModal");
     const form = document.getElementById("registerForm");
     const openBtn = document.getElementById("registerOpenBtn");
@@ -40,7 +49,8 @@ export function initAccountUI() {
     modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.style.display === "flex") close(); });
 
-    form.addEventListener("submit", async () => {
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
         const userId = fields.userId.value.trim();
         const password = fields.password.value;
         const pin = fields.pin.value.trim();

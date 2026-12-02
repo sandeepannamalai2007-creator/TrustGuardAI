@@ -62,7 +62,7 @@ initKinematicsCanvas();
 initSpotlightGlow();
 initCapture(logTelemetry);
 initStepUpModal(getSessionId, getAccessToken, () => lockWorkstation());
-initAccountUI();
+initAccountUI(() => { const b = document.getElementById("startBtn"); if (b && !b.disabled) b.click(); });
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
 initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal(), () => { hideStepUpModal(); lockWorkstation(); });
 

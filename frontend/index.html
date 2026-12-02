@@ -60,7 +60,7 @@
         
         <div class="session-badge-container">
             <button id="themeToggle" class="btn btn-secondary" aria-label="Toggle Light/Dark Theme" style="margin-right: 10px; padding: 4px 10px;">🌙 Theme</button>
-            <form id="signInForm" class="signin-form" autocomplete="on" onsubmit="return false" aria-label="Sign in">
+            <form id="signInForm" class="signin-form" autocomplete="on" aria-label="Sign in">
                 <input type="text" id="userIdInput" class="form-select signin-input" placeholder="User ID" autocomplete="username" aria-label="User ID">
                 <input type="password" id="passwordInput" class="form-select signin-input" placeholder="Password" autocomplete="current-password" aria-label="Password">
                 <button type="button" id="registerOpenBtn" class="btn btn-secondary signin-create">Create account</button>
@@ -227,7 +227,7 @@
 
     </main>
 
-    <!-- Priority C: SecOps Real-Time Operations & Telemetry Analytics -->
+    <!-- SecOps: live telemetry and admin tools -->
     <section class="secops-section" style="margin-bottom: 25px;">
         <div class="card glass secops-card">
             <div class="card-header">
@@ -439,7 +439,7 @@
 
 </div>
 
-<!-- Priority C: Step-Up Re-Authentication Modal Overlay -->
+<!-- Step-up re-authentication dialog -->
 <div id="stepUpModal" class="stepup-modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(5, 11, 20, 0.85); backdrop-filter: blur(12px); z-index: 99999; justify-content: center; align-items: center;">
     <div class="card glass stepup-card" style="max-width: 440px; width: 90%; padding: 35px; text-align: center; border: 2px solid var(--clr-warning); box-shadow: 0 0 40px rgba(245, 158, 11, 0.25); animation: alertPulse 2s infinite;">
         <div class="shield-icon" style="font-size: 50px; margin-bottom: 15px;">🛡️</div>
@@ -458,7 +458,7 @@
 
 <!-- Create account -->
 <div id="registerModal" class="register-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="registerTitle">
-    <form id="registerForm" class="card glass register-card" autocomplete="on" onsubmit="return false">
+    <form id="registerForm" class="card glass register-card" autocomplete="on">
         <h2 id="registerTitle">Create your account</h2>
         <p class="description">Your password signs you in. Your PIN is a fallback for step-up checks when your typing doesn't look like you.</p>
         <label for="regUserId">User ID</label>

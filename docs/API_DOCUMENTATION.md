@@ -50,6 +50,7 @@ Signs in and starts a continuous authentication session.
 
 **Error Codes:**
 - `401 Unauthorized` — `"Invalid user ID or password"`. The message and response time are the same whether or not the user exists.
+- `429 Too Many Requests` — Either the per-IP rate limit, or the account is locked for 15 minutes after 5 wrong passwords in a row (`"Too many failed sign-in attempts. Try again in N minutes."`).
 
 ## `POST /session/features`
 Submits one window of behavioural telemetry (the browser's last ~20 keystrokes) for continuous verification.
