@@ -36,7 +36,9 @@ RUN apt-get update && apt-get upgrade -y \
     curl \
     libpq5 \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir --upgrade pip setuptools
+    && pip install --no-cache-dir --upgrade pip setuptools \
+    && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/*.whl \
+    && find / -xdev -iname 'setuptools-*' -not -path '/proc/*' 2>/dev/null
 
 # Copy compiled Python packages from builder stage
 COPY --from=builder /install /usr/local
