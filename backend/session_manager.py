@@ -5,6 +5,8 @@ import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import timing_window
+
 logger = logging.getLogger(__name__)
 
 # Default Session TTL (1 hour)
@@ -60,12 +62,14 @@ def create_session(user_id: str, demo_mode: bool):
         "created_at": datetime.now(UTC).isoformat(),
         "demo_mode": demo_mode,
         "trust_score": 100,
-        "features": [],
         "security_state": "NORMAL",
         "low_trust_count": 0,
         "high_trust_count": 0
     }
-    
+    # One-time nonce the first monitoring window must carry (see timing_window).
+    now = timing_window.clock()
+    session["started_at"] = now
+    timing_window.issue_nonce(session, now)
     save_session(session_id, session)
     return session
 
@@ -162,11 +166,3 @@ def set_exam_session_id(session_id: str, exam_session_id: int):
         session["exam_session_id"] = exam_session_id
         save_session(session_id, session)
 
-
-def add_features(session_id: str, features):
-    session = get_session(session_id)
-    if session is None:
-        return False
-    session["features"].append(features)
-    save_session(session_id, session)
-    return True

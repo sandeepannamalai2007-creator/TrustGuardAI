@@ -71,3 +71,14 @@ test('windowFeatures() mirrors ml/features.py definitions', async () => {
     assert.equal(f.std_dwell_time_ms, 0);
     assert.ok(Math.abs(f.std_flight_time_ms - Math.sqrt(40000 / 3)) < 1e-9);  // sample SD (n - 1)
 });
+
+test('takePendingKeys() returns raw key timings oldest first, then empties', async () => {
+    const { recordKey, takePendingKeys } = await import('./modules/capture.js');
+    takePendingKeys();
+    recordKey(300, 380);
+    recordKey(100, 190);
+    const keys = takePendingKeys();
+    assert.deepEqual(keys, [{ down: 100, up: 190 }, { down: 300, up: 380 }]);
+    assert.equal(keys.some(k => 'key' in k), false, 'no key identity is sent');
+    assert.deepEqual(takePendingKeys(), []);
+});

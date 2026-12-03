@@ -76,3 +76,18 @@ def default_database_schema():
     """Some tests use the app's default engine directly; give it a schema."""
     Base.metadata.create_all(bind=database.engine)
     yield
+
+
+@pytest.fixture(autouse=True)
+def fake_clock(monkeypatch):
+    """Server clock that moves 5 s per call: one monitoring window per request."""
+    import timing_window
+
+    state = {"t": 1_700_000_000.0, "step": 5.0}
+
+    def clock():
+        state["t"] += state["step"]
+        return state["t"]
+
+    monkeypatch.setattr(timing_window, "clock", clock)
+    return state

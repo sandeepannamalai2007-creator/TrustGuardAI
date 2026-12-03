@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 from main import app, settings
-from testing_utils import TEST_PIN, start_session
+from testing_utils import TEST_PIN, Typist, start_session
 
 client = TestClient(app)
 
@@ -26,23 +26,11 @@ def test_e2e_full_session_flow():
     assert session_id is not None
     assert access_token is not None
 
-    # Step 2: Post Features with Bearer Token
-    feature_payload = {
-        "session_id": session_id,
-        "avg_dwell_time_ms": 110.5,
-        "std_dwell_time_ms": 12.3,
-        "avg_flight_time_ms": 140.2,
-        "std_flight_time_ms": 15.1,
-        "typing_speed_cps": 4.5,
-        "avg_mouse_velocity_px_s": 250.0,
-        "click_count": 5,
-        "keystroke_count": 25,
-        "session_duration_s": 10.0
-    }
+    # Step 2: Post raw key timings with the Bearer token (5 windows = enrollment)
     headers = {"Authorization": f"Bearer {access_token}"}
-    # Post features 5 times to complete 5-sample enrollment phase
+    typist = Typist(client, start_data, seed=3)
     for _ in range(5):
-        feat_resp = client.post("/session/features", json=feature_payload, headers=headers)
+        feat_resp = typist.send(dwell=110, flight=140, dwell_sd=14, flight_sd=18)
         assert feat_resp.status_code == 200
 
     feat_data = feat_resp.json()
@@ -50,10 +38,8 @@ def test_e2e_full_session_flow():
     assert "trust_score" in feat_data
     assert "security_state" in feat_data
 
-
-
     # Step 3: Verify Unauthenticated Request Rejection (401)
-    unauth_resp = client.post("/session/features", json=feature_payload)
+    unauth_resp = client.post("/session/features", json=typist.payload([]))
     assert unauth_resp.status_code == 401
 
     # Step 4: Verify Admin Audit Ledger (GET /session/history with Admin JWT + Admin PIN)

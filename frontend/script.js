@@ -17,7 +17,7 @@ import {
     dwellTimes, dwellTimestamps, flightTimes, flightTimestamps,
     mouseVelocities, mouseVelocityTimestamps,
     totalCharacters, clickCount, activeTypingTime,
-    pushFeature, pruneOldFeatures, resetCapture,
+    pushFeature, pruneOldFeatures, resetCapture, recordKey, takePendingKeys,
     average, standardDeviation, windowFeatures,
     initCapture
 } from "./modules/capture.js";
@@ -48,6 +48,7 @@ let sessionStart = Date.now();
 
 // Bot simulator state
 let botInterval = null;
+let windowNonce = null;   // one-time nonce the server issues for the next window
 let currentThreatMode = "human";
 
 const getSessionId = () => sessionId;
@@ -103,6 +104,8 @@ async function startSession() {
         const data = await apiStartSession(userId, password);
         sessionId = data.session_id;
         accessToken = data.access_token || null;
+        windowNonce = data.window_nonce || null;
+        takePendingKeys();   // keys typed before sign-in are not part of this session
 
         logTelemetry(`Session established. ID: ${sessionId.substring(0, 8)}...${accessToken ? " (JWT Active)" : ""}`, "api");
         updateLiveStatus("Authentication session established successfully.");
@@ -146,19 +149,19 @@ async function sendFeatures() {
         return;
     }
 
-    const sessionSeconds = (Date.now() - sessionStart) / 1000;
-
-    const featureVector = {
+    // Raw key timings only: the server computes the features and checks the
+    // timings are possible. The nonce stops an old window being replayed.
+    const timingWindow = {
         session_id: sessionId,
-        ...windowFeatures(),
+        nonce: windowNonce,
+        keys: takePendingKeys(),
         avg_mouse_velocity_px_s: average(mouseVelocities),
         click_count: clickCount,
-        keystroke_count: totalCharacters,
-        session_duration_s: sessionSeconds
     };
 
     try {
-        const data = await apiSendFeatures(featureVector, accessToken);
+        const data = await apiSendFeatures(timingWindow, accessToken);
+        if (data.next_nonce) windowNonce = data.next_nonce;
         setStatus(true);
 
         if (data.status === "error") {
@@ -387,6 +390,7 @@ function setThreatMode(mode) {
         if (!sessionId && startBtn) startBtn.click();
         const text = "trustguard_bot_timing_evasion_attack_vector_spoof";
         let index = 0;
+        let botClock = performance.now();   // the script's own perfectly regular timeline
         botInterval = setInterval(() => {
             if (currentThreatMode !== "bot") return;
             if (index >= text.length) index = 0;
@@ -394,10 +398,12 @@ function setThreatMode(mode) {
             if (typingArea) typingArea.value += char;
             const dwell = 100.0 + (Math.random() * 0.4 - 0.2);
             const flight = 100.0 + (Math.random() * 0.4 - 0.2);
+            recordKey(botClock, botClock + dwell);
+            botClock += dwell + flight;
             pushFeature(dwellTimes, dwellTimestamps, dwell, 20);
             pushFeature(flightTimes, flightTimestamps, flight, 20);
             logTelemetry(`[BOT] KEY_UP [${char}] | Dwell: ${dwell.toFixed(1)}ms | Flight: ${flight.toFixed(1)}ms`, "danger");
-        }, 120);
+        }, 200);
     } else if (mode === "attacker") {
         if (simRandBtn) simRandBtn.classList.add("sim-btn-active");
         if (simulatorBadge) { simulatorBadge.textContent = "⚠️ ERRATIC ATTACKER"; simulatorBadge.classList.add("attacker-badge"); }
@@ -406,6 +412,7 @@ function setThreatMode(mode) {
         if (!sessionId && startBtn) startBtn.click();
         const text = "erratic_attack_payload_chaos";
         let index = 0;
+        let attackerClock = performance.now();
         const typeNext = () => {
             if (currentThreatMode !== "attacker") return;
             if (index >= text.length) index = 0;
@@ -413,10 +420,13 @@ function setThreatMode(mode) {
             if (typingArea) typingArea.value += char;
             const dwell = 500.0 + (Math.random() * 800.0);
             const flight = 50.0 + (Math.random() * 150.0);
+            attackerClock = Math.max(attackerClock, performance.now());
+            recordKey(attackerClock, attackerClock + dwell);
+            attackerClock += dwell + flight;
             pushFeature(dwellTimes, dwellTimestamps, dwell, 20);
             pushFeature(flightTimes, flightTimestamps, flight, 20);
             logTelemetry(`[ATTACKER] KEY_UP [${char}] | Dwell: ${dwell.toFixed(0)}ms | Flight: ${flight.toFixed(0)}ms`, "warning");
-            botInterval = setTimeout(typeNext, 150 + Math.random() * 450);
+            botInterval = setTimeout(typeNext, dwell + flight);
         };
         botInterval = setTimeout(typeNext, 200);
     }

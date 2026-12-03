@@ -1,16 +1,21 @@
-"""Continuous verification: the browser posts one feature window every few seconds."""
+"""Continuous verification: the browser posts raw key timings every few seconds.
+
+The server turns them into features (timing_window), so a client can no longer
+simply claim "my average hold time was 93 ms"."""
 import logging
 
 import crud
-from api_models import FeatureRequest, FeatureResponse
+import timing_window
+from api_models import FeatureResponse, TimingWindowRequest
+from audit_service import record_audit_event
 from auth import verify_session_token
 from database import get_db
-from deps import get_owned_session
-from fastapi import APIRouter, Depends, HTTPException
+from deps import client_ip, get_owned_session
+from fastapi import APIRouter, Depends, HTTPException, Request
 from metrics import metrics_collector
 from profile_matcher import compare_with_profile, compute_adaptive_threshold
 from profile_service import ENROLLMENT_WINDOWS, update_student_profile
-from session_manager import add_features, get_session, save_session
+from session_manager import save_session
 from sqlalchemy.orm import Session
 from trust_engine import (
     calculate_trust_score,
@@ -41,12 +46,17 @@ def _evaluate(db: Session, student, features: dict, profile):
 
 @router.post("/session/features", response_model=FeatureResponse)
 def receive_features(
-    request: FeatureRequest,
+    request: TimingWindowRequest,
+    http_request: Request,
     db: Session = Depends(get_db),
     token_payload: dict = Depends(verify_session_token),
 ):
     session = get_owned_session(request.session_id, token_payload)
-    features = request.model_dump()
+
+    # Each window must carry the nonce issued with the previous answer, so a captured
+    # request can't be replayed.
+    if not timing_window.nonce_matches(session, request.nonce):
+        raise HTTPException(status_code=409, detail="Stale or replayed window. Start a new session.")
 
     current_state = session.get("security_state", "NORMAL")
     if current_state == "LOCKED":
@@ -57,18 +67,33 @@ def receive_features(
             security_state="LOCKED",
         )
 
-    if not add_features(request.session_id, features):
-        raise HTTPException(status_code=404, detail="Invalid Session ID")
-    session = get_session(request.session_id)
+    now = timing_window.clock()
+    try:
+        features = timing_window.ingest(session, [(k.down, k.up) for k in request.keys], now)
+    except timing_window.ImplausibleTimings as e:
+        timing_window.issue_nonce(session, now)  # burn the nonce: no retrying the same window
+        save_session(request.session_id, session)
+        record_audit_event(db=db, actor=session["user_id"], action="implausible_timings",
+                           target=request.session_id, result="FAILURE", details=str(e),
+                           ip_address=client_ip(http_request))
+        raise HTTPException(status_code=422, detail=f"Rejected key timings: {e}") from e
 
-    # No usable keystrokes in this window (e.g. the user paused): keep the current state.
-    if not has_usable_biometric_signal(features):
+    features["avg_mouse_velocity_px_s"] = request.avg_mouse_velocity_px_s
+    features["click_count"] = request.click_count
+    features["session_duration_s"] = max(0.0, now - session.get("started_at", now))
+    next_nonce = timing_window.issue_nonce(session, now)
+
+    # No new keystrokes (the user paused) or too few overall: keep the current state
+    # rather than re-scoring the same buffered keys again.
+    if features["new_keys"] == 0 or not has_usable_biometric_signal(features):
+        save_session(request.session_id, session)
         return FeatureResponse(
             status="insufficient_data",
             message="INSUFFICIENT_SIGNAL: No usable biometric timing collected during window. Security state preserved.",
             trust_score=session.get("last_trust_score", 50.0),
             security_state=current_state,
             explanations=["Insufficient biometric data captured during window."],
+            next_nonce=next_nonce,
         )
 
     student = crud.get_student(db, session["user_id"])
@@ -79,10 +104,10 @@ def receive_features(
         profile = update_student_profile(
             db=db,
             student_id=student.id,
-            avg_dwell_time=request.avg_dwell_time_ms,
-            avg_flight_time=request.avg_flight_time_ms,
-            typing_speed=request.typing_speed_cps,
-            mouse_velocity=request.avg_mouse_velocity_px_s,
+            avg_dwell_time=features["avg_dwell_time_ms"],
+            avg_flight_time=features["avg_flight_time_ms"],
+            typing_speed=features["typing_speed_cps"],
+            mouse_velocity=features["avg_mouse_velocity_px_s"],
             is_enrollment_sample=True,
             features=features,
         )
@@ -95,6 +120,7 @@ def receive_features(
                 trust_score=100.0,
                 security_state="NORMAL",
                 explanations=[f"Enrollment phase active: {count}/{ENROLLMENT_WINDOWS} trusted observation windows collected."],
+                next_nonce=next_nonce,
             )
 
     adaptive_threshold = compute_adaptive_threshold(db, profile) if profile else 50.0
@@ -109,10 +135,10 @@ def receive_features(
         update_student_profile(
             db=db,
             student_id=student.id,
-            avg_dwell_time=request.avg_dwell_time_ms,
-            avg_flight_time=request.avg_flight_time_ms,
-            typing_speed=request.typing_speed_cps,
-            mouse_velocity=request.avg_mouse_velocity_px_s,
+            avg_dwell_time=features["avg_dwell_time_ms"],
+            avg_flight_time=features["avg_flight_time_ms"],
+            typing_speed=features["typing_speed_cps"],
+            mouse_velocity=features["avg_mouse_velocity_px_s"],
             trust_score=trust_score,
             similarity_score=similarity,
             security_state=new_state,
@@ -127,10 +153,10 @@ def receive_features(
         session_id=session["exam_session_id"],
         trust_score=trust_score,
         decision_score=similarity,
-        avg_dwell=request.avg_dwell_time_ms,
-        avg_flight=request.avg_flight_time_ms,
-        typing_speed=request.typing_speed_cps,
-        avg_mouse_velocity=request.avg_mouse_velocity_px_s,
+        avg_dwell=features["avg_dwell_time_ms"],
+        avg_flight=features["avg_flight_time_ms"],
+        typing_speed=features["typing_speed_cps"],
+        avg_mouse_velocity=features["avg_mouse_velocity_px_s"],
     )
 
     if new_state == "LOCKED":
@@ -148,4 +174,5 @@ def receive_features(
         adaptive_threshold=adaptive_threshold,
         explanations=explanations,
         plausibility_score=global_plausibility(features),
+        next_nonce=next_nonce,
     )

@@ -14,6 +14,10 @@ export let flightTimestamps = [];
 export let mouseVelocities = [];
 export let mouseVelocityTimestamps = [];
 
+// Completed key presses not yet sent: [{down, up}] in performance.now() ms.
+// The server computes every feature from these; no key identity is recorded.
+const pendingKeys = [];
+
 export let totalCharacters = 0;
 export let clickCount = 0;
 export let activeTypingTime = 0;
@@ -52,10 +56,22 @@ export function sampleStandardDeviation(arr) {
 export const PAUSE_THRESHOLD_MS = 200;
 export const PAUSE_UNIT = 10;
 
+/** Record one completed key press for the next monitoring window. */
+export function recordKey(down, up) {
+    pendingKeys.push({ down: Math.round(down * 1000) / 1000, up: Math.round(up * 1000) / 1000 });
+    if (pendingKeys.length > 200) pendingKeys.splice(0, pendingKeys.length - 200);
+}
+
+/** Take the key presses collected since the last window, oldest first. */
+export function takePendingKeys() {
+    const keys = pendingKeys.splice(0, pendingKeys.length);
+    return keys.sort((a, b) => a.down - b.down);
+}
+
 /**
- * The 7D window feature payload sent to the backend. This is the ONLY place the
- * features are computed, and every definition mirrors ml/features.py so the model
- * sees the same inputs in production as in training:
+ * Window features for the on-screen readouts only. The server computes the
+ * features it scores from the raw key timings (backend/timing_window.py), with
+ * the same definitions as ml/features.py:
  *   - typing speed = keys / (sum of hold times + sum of flight times), i.e. speed
  *     while actively typing (long breaks > 2 s are not flights)
  *   - pause_frequency = pauses (> 200 ms) per 10 key transitions
@@ -115,6 +131,7 @@ export function resetCapture() {
     activeTypingTime = 0;
     keyDownTime = 0;
     keyDownTimes.clear();
+    pendingKeys.length = 0;
     previousKeyUp = 0;
     typingStartTime = 0;
     lastMouseX = 0;
@@ -167,6 +184,7 @@ export function initCapture(logTelemetry) {
 
         if (dwellDisplay) dwellDisplay.textContent = dwell + " ms";
         pushFeature(dwellTimes, dwellTimestamps, dwell, 20);
+        recordKey(downAt, keyUpTime);
         previousKeyUp = keyUpTime;
         activeTypingTime += dwell;
         totalCharacters++;
