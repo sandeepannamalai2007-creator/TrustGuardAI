@@ -62,7 +62,10 @@ initKinematicsCanvas();
 initSpotlightGlow();
 initCapture(logTelemetry);
 initStepUpModal(getSessionId, getAccessToken, () => lockWorkstation());
-initAccountUI(() => { const b = document.getElementById("startBtn"); if (b && !b.disabled) b.click(); });
+initAccountUI(
+    () => { const b = document.getElementById("startBtn"); if (b && !b.disabled) b.click(); },
+    () => { if (!sessionId) setStatus(true, "Ready to sign in"); },
+);
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
 initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal(), () => { hideStepUpModal(); lockWorkstation(); });
 

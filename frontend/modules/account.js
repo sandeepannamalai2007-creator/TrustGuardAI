@@ -13,14 +13,16 @@ export function getCredentials() {
     };
 }
 
-export function initAccountUI(onSignIn = () => {}) {
+export function initAccountUI(onSignIn = () => {}, onCredentialsEdited = () => {}) {
     // Pressing Enter in the header sign-in fields starts the session.
     const signInForm = document.getElementById("signInForm");
     signInForm?.addEventListener("submit", (event) => event.preventDefault());
     for (const id of ["userIdInput", "passwordInput"]) {
-        document.getElementById(id)?.addEventListener("keydown", (event) => {
+        const input = document.getElementById(id);
+        input?.addEventListener("keydown", (event) => {
             if (event.key === "Enter") { event.preventDefault(); onSignIn(); }
         });
+        input?.addEventListener("input", () => onCredentialsEdited());   // clear a stale sign-in error
     }
 
     const modal = document.getElementById("registerModal");
@@ -63,8 +65,9 @@ export function initAccountUI(onSignIn = () => {}) {
             document.getElementById("userIdInput").value = userId;
             document.getElementById("passwordInput").value = password;
             close();
-            logTelemetry(`[ACCOUNT] Account '${userId}' created. Press Start Session to sign in.`, "success");
-            updateLiveStatus("Account created. Press Start Session to sign in.");
+            logTelemetry(`[ACCOUNT] Account '${userId}' created. Signing in...`, "success");
+            updateLiveStatus("Account created. Signing in.");
+            onSignIn();   // start the session straight away
         } catch (err) {
             show(err.message);
         }

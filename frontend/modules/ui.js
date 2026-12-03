@@ -56,7 +56,10 @@ export function setBackendStatus(online, message) {
     const backendBannerText = document.getElementById("backendBannerText");
     if (!backendBanner || !backendBannerText) return;
 
-    if (online === _backendOnline) return;
+    // Skip only true repeats; a new error message must replace the old one
+    // (e.g. "enter your password" followed by "invalid user ID or password").
+    const shown = backendBannerText.textContent;
+    if (online === _backendOnline && (online || !message || message === shown)) return;
     _backendOnline = online;
 
     if (online) {
