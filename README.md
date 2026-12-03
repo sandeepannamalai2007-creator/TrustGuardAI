@@ -52,7 +52,7 @@ graph TD
     B -.-> M[Global Isolation Forest: plausibility, monitoring only]
 ```
 
-1. **Continuous window check (passive).** Every 5 seconds the browser sends 7 summary features of your last ~20 keystrokes:
+1. **Continuous window check (passive).** Every 5 seconds the browser sends the raw press and release times of the keys typed since the last check, with a one-time nonce. The server checks the timings are physically possible, then computes 7 features over your last ~20 keystrokes:
    - average and spread of hold times
    - average and spread of flight times (gaps between keys)
    - typing speed

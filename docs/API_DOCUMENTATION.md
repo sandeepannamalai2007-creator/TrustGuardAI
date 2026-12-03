@@ -44,7 +44,8 @@ Signs in and starts a continuous authentication session.
   "status": "active",
   "message": "Session started successfully",
   "access_token": "JWT",
-  "token_type": "bearer"
+  "token_type": "bearer",
+  "window_nonce": "one-time nonce for the first /session/features call"
 }
 ```
 
@@ -53,29 +54,37 @@ Signs in and starts a continuous authentication session.
 - `429 Too Many Requests` — Either the per-IP rate limit, or the account is locked for 15 minutes after 5 wrong passwords in a row (`"Too many failed sign-in attempts. Try again in N minutes."`).
 
 ## `POST /session/features`
-Submits one window of behavioural telemetry (the browser's last ~20 keystrokes) for continuous verification.
+Submits the raw key timings typed since the previous window (sent every 5 seconds). **The server computes the features**; the browser never sends averages it could fake.
 
 **Headers:**
 - `Authorization: Bearer <token>`: Required. The JWT token received from `POST /session/start`.
 
-**Request Schema** (feature definitions are shared with training in `ml/features.py`):
+**Request Schema** (unknown fields are rejected):
 ```json
 {
   "session_id": "string (UUID)",
-  "avg_dwell_time_ms": 104.2,
-  "std_dwell_time_ms": 23.8,
-  "avg_flight_time_ms": 141.0,
-  "std_flight_time_ms": 64.5,
-  "typing_speed_cps": 4.6,
-  "pause_frequency": 3.0,
+  "nonce": "next_nonce from the previous response (window_nonce for the first call)",
+  "keys": [
+    {"down": 15231.4, "up": 15329.9},
+    {"down": 15471.0, "up": 15560.2}
+  ],
   "avg_mouse_velocity_px_s": 0.0,
-  "click_count": 0,
-  "keystroke_count": 20,
-  "session_duration_s": 30.0
+  "click_count": 0
 }
 ```
-- `typing_speed_cps` — keys / (sum of hold times + sum of flight times), i.e. speed while actively typing.
-- `pause_frequency` — key-up → key-down gaps longer than 200 ms, per 10 key transitions (0–10).
+- `keys` — one entry per completed key press, `performance.now()` milliseconds, oldest first, at most 200. No key identity is sent.
+- Mouse fields are context only and are never used in scoring.
+
+The server (`backend/timing_window.py`):
+1. Rejects the request with `409` unless `nonce` is the one it issued last time, so a captured request can't be replayed.
+2. Ignores keys pressed before the last accepted key, so old keys can't be re-sent under a fresh nonce.
+3. Rejects the window with `422` (and an `implausible_timings` audit entry) if a key is released before it is pressed, if the keys cover more time than has passed since the last window (plus 1.5 s), or if they arrive faster than 25 keys per second. The nonce is burned, so the client must sign in again.
+4. Keeps a rolling buffer of the last 20 keys from the last 30 s and computes the 7 window features with `ml/features.py`, the same code the benchmark uses:
+   - `typing_speed_cps` — keys / (sum of hold times + sum of gaps), i.e. speed while actively typing.
+   - `pause_frequency` — gaps longer than 200 ms, per 10 key transitions (0–10).
+   - Gaps over 2 s and holds over 2 s are left out as breaks.
+
+A window with no new keys returns `insufficient_data` and leaves the security state unchanged.
 
 The first 5 usable windows enroll the user's baseline. After that, each window is scored by the user's own verifier (`trust_score`, 50 = accept/reject boundary); 3 consecutive low windows escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`.
 
@@ -89,9 +98,14 @@ The first 5 usable windows enroll the user's baseline. After that, each window i
   "step_up_required": false,
   "adaptive_threshold": 50.0,
   "explanations": ["Most different from your baseline -> typing_speed_cps: 4.1 vs baseline 4.6 (1.3x typical variation)"],
-  "plausibility_score": 71.0
+  "plausibility_score": 71.0,
+  "next_nonce": "send this with the next window"
 }
 ```
+**Error Codes:**
+- `409 Conflict` — stale or replayed nonce. Sign in again.
+- `422 Unprocessable Entity` — malformed payload, or key timings that can't come from a person typing.
+
 `plausibility_score` comes from a global model trained on all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
 
 ## `GET /session/history`

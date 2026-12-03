@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # ==========================
 # Student Models
@@ -49,6 +49,7 @@ class StartSessionResponse(BaseModel):
     message: str
     access_token: str | None = None
     token_type: str = "bearer"
+    window_nonce: str | None = None
 
 
 class AdminLoginRequest(BaseModel):
@@ -61,28 +62,28 @@ class AdminLoginRequest(BaseModel):
 # Feature Models
 # ==========================
 
-class FeatureRequest(BaseModel):
-    session_id: str
+class KeyTiming(BaseModel):
+    """One key press in a monitoring window: performance.now() timestamps in ms.
 
-    avg_dwell_time_ms: float = Field(..., ge=0)
-    std_dwell_time_ms: float = Field(..., ge=0)
+    No key identity is sent, only timing.
+    """
+    model_config = ConfigDict(extra="forbid")
+    down: float = Field(..., ge=0, le=1e9)
+    up: float = Field(..., ge=0, le=1e9)
 
-    avg_flight_time_ms: float = Field(..., ge=0)
-    std_flight_time_ms: float = Field(..., ge=0)
 
-    typing_speed_cps: float = Field(..., ge=0)
+class TimingWindowRequest(BaseModel):
+    """Raw key timings since the previous window. The server computes the features.
 
-    avg_mouse_velocity_px_s: float = Field(..., ge=0)
-
-    click_count: int = Field(..., ge=0)
-    keystroke_count: int = Field(default=0, ge=0)
-    pause_count: int = Field(default=0, ge=0)
-    # Pauses (key-up -> key-down gap > 200 ms) per 10 key transitions; same
-    # definition as training (ml/features.py).
-    pause_frequency: float = Field(default=0.0, ge=0, le=10)
-
-    session_duration_s: float = Field(..., ge=0)
-
+    ``extra="forbid"`` rejects the old payload (client-computed averages) outright.
+    """
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(..., max_length=64)
+    nonce: str = Field(..., min_length=16, max_length=64)
+    keys: list[KeyTiming] = Field(default_factory=list, max_length=200)
+    # Context only: recorded with the trust log, never used in scoring.
+    avg_mouse_velocity_px_s: float = Field(default=0.0, ge=0, le=100000)
+    click_count: int = Field(default=0, ge=0, le=100000)
 
 
 class FeatureResponse(BaseModel):
@@ -94,6 +95,7 @@ class FeatureResponse(BaseModel):
     adaptive_threshold: float = 50.0
     explanations: list[str] = []
     plausibility_score: float | None = None
+    next_nonce: str | None = None
 
 
 # ==========================

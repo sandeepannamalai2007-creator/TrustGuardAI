@@ -120,6 +120,7 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         message="Session started successfully",
         access_token=access_token,
         token_type="bearer",
+        window_nonce=session["window_nonce"],
     )
 
 

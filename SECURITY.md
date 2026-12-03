@@ -45,6 +45,20 @@ Keystroke baseline profiles in the database are defended by two complementary se
 
 ---
 
+## 🧾 3a. Trusting the Browser as Little as Possible
+
+The browser captures the keystrokes, so it is the weakest link. Until this change it computed the 7 window features itself and posted the averages; anyone who knew a user's averages could script requests that always matched the profile without typing.
+
+Now (`backend/timing_window.py`):
+- The browser posts only raw press/release timestamps. **The server computes every feature**, with the same code the benchmark uses (`ml/features.py`). Payloads carrying precomputed features are rejected (`422`).
+- **Replay protection:** each window must carry the one-time nonce the server issued with its previous answer (`409` otherwise). Keys older than the last accepted key are ignored, so old keys can't be re-sent under a new nonce.
+- **Physical plausibility:** a window is rejected (`422`, logged as `implausible_timings` in the audit chain) if a key is released before it is pressed, if its keys span more time than has passed since the previous window (+1.5 s), or if they arrive faster than 25 keys per second.
+- **Privacy:** no key identity is sent, only timings.
+
+**What this does not solve:** a determined attacker who reverse-engineers the client can still generate realistic raw timings in real time. Software running on the candidate's machine can't prove that a human pressed the keys. Closing that gap needs a trusted client, such as a lockdown exam browser or OS-level attestation. TrustGuard should be one signal among several (webcam proctoring, invigilators), and it flags sessions for review rather than deciding on its own.
+
+---
+
 ## ⚡ 4. Rate Limiting & HTTPS Enforcement
 
 - **Rate Limiting (`slowapi`)**:
