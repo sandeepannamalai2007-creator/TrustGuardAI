@@ -10,8 +10,13 @@ _TEST_DB_DIR = tempfile.mkdtemp(prefix="trustguard-tests-")
 os.environ.setdefault("TRUSTGUARD_SQLITE_PATH", os.path.join(_TEST_DB_DIR, "trustguard.db"))
 os.environ.setdefault("TRUSTGUARD_SESSION_DB_PATH", os.path.join(_TEST_DB_DIR, "sessions.db"))
 
-sys.path.insert(0, os.path.dirname(__file__))
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# Tests import the backend's flat modules (main, crud, ...), the shared `ml`
+# package from the project root, and tests/testing_utils.py.
+_TESTS = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_TESTS)
+for _p in (_TESTS, _ROOT, os.path.join(_ROOT, "backend")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import database
 import pytest
@@ -58,8 +63,11 @@ def client(db_session):
 @pytest.fixture(autouse=True)
 def reset_rate_limits():
     """Rate-limit counters are process-global; reset them so tests stay independent."""
-    with contextlib.suppress(Exception):  # storage backends without reset support
-        app.state.limiter.reset()
+    # Tests import the app both as `main` and as `backend.main` (two module instances).
+    apps = [app] + [m.app for m in (sys.modules.get("backend.main"),) if m is not None]
+    for a in apps:
+        with contextlib.suppress(Exception):  # storage backends without reset support
+            a.state.limiter.reset()
     yield
 
 

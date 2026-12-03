@@ -212,6 +212,30 @@ def create_trust_log(
     return log
 
 
+def record_failed_login(db: Session, student: Student, max_failures: int, lock_until: datetime) -> int:
+    """Count a wrong password; lock the account once max_failures is reached."""
+    student.failed_logins = (student.failed_logins or 0) + 1
+    if student.failed_logins >= max_failures:
+        student.locked_until = lock_until
+    db.commit()
+    return student.failed_logins
+
+
+def reset_failed_logins(db: Session, student: Student):
+    if student.failed_logins or student.locked_until:
+        student.failed_logins = 0
+        student.locked_until = None
+        db.commit()
+
+
+def set_student_credentials(db: Session, student: Student, password_hash: str, pin_hash: str):
+    student.password_hash = password_hash
+    student.pin_hash = pin_hash
+    db.commit()
+    db.refresh(student)
+    return student
+
+
 def get_student_feature_history(db: Session, student_id: int):
     """
     Fetch all historical genuine trust log features for a given student
@@ -252,7 +276,8 @@ def get_phrase_template(db: Session, student_id: int):
     return db.query(PhraseTemplate).filter(PhraseTemplate.student_id == student_id).first()
 
 
-def save_phrase_template(db: Session, student_id: int, phrase: str, template: dict, n_samples: int):
+def save_phrase_template(db: Session, student_id: int, phrase: str, template: dict, n_samples: int,
+                         samples: list | None = None):
     row = get_phrase_template(db, student_id)
     if row is None:
         row = PhraseTemplate(student_id=student_id)
@@ -260,6 +285,8 @@ def save_phrase_template(db: Session, student_id: int, phrase: str, template: di
     row.phrase = phrase
     row.template = json.dumps(template)
     row.n_samples = n_samples
+    if samples is not None:
+        row.samples = json.dumps(samples)
     row.created_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
     db.refresh(row)

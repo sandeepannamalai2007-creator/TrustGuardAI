@@ -63,9 +63,20 @@ The per-subject EER above uses the best threshold *for each subject* and 200 enr
 | | 50 | 65.0% | 11.4% |
 | | 200 | 64.3% | 0.5% |
 
+**Adaptive phrase template.** In the app, every accepted step-up attempt is added to the user's phrase template, which is then refitted (newest 60 kept). Simulated on held-out subjects: enroll on 15 attempts, then feed the next attempts from the same early sessions through the verifier, then test on later days.
+
+| Attempts after enrollment | False accept | False reject |
+|---:|---:|---:|
+| 0 (static template) | 33.8% | 19.0% |
+| 20 | 22.5% | 24.2% |
+| 50 | 20.4% | 19.6% |
+| ~185 | 7.6% | 15.8% |
+
+The trade-off: an impostor attempt that happens to be accepted is learned too. That's why re-enrollment is only allowed from a `NORMAL` session.
+
 **How to read this**
 
-- **Single attempts are noisy, especially across days.** With 15 enrollment attempts, one typed phrase is wrongly accepted about a third of the time and wrongly rejected about a fifth of the time. More enrollment data helps a lot. Re-enrolling with more attempts, or adapting the phrase template over time, is the main open improvement. The free-text window baseline already adapts: trusted windows that pass the poisoning shield are added to it (up to 50).
+- **Single attempts are noisy, especially across days.** With 15 enrollment attempts, one typed phrase is wrongly accepted about a third of the time and wrongly rejected about a fifth of the time. More data helps a lot. That's why the phrase template adapts (table above), and why the free-text window baseline adds trusted windows that pass the poisoning shield (up to 50).
 - **The continuous window check is deliberately lenient** (low false rejects, high false accepts). It is a cheap, passive signal whose job is to notice large changes, like a different person or a scripted bot, without interrupting the real user. When three windows in a row look wrong, the state machine asks for the stronger, active phrase check instead of locking the user out.
 - **These numbers are why TrustGuard is a continuous-verification layer, not a replacement for passwords or MFA.**
 

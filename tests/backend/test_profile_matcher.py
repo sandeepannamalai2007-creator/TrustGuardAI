@@ -2,8 +2,7 @@ import json
 from unittest.mock import Mock
 
 import numpy as np
-
-from backend.profile_matcher import compare_with_profile
+from profile_matcher import compare_with_profile
 
 
 class MockProfile:

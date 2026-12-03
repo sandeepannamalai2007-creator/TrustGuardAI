@@ -60,7 +60,11 @@
         
         <div class="session-badge-container">
             <button id="themeToggle" class="btn btn-secondary" aria-label="Toggle Light/Dark Theme" style="margin-right: 10px; padding: 4px 10px;">🌙 Theme</button>
-            <input type="text" id="userIdInput" class="form-select" value="Student_01" placeholder="Enter Student ID..." style="margin-right: 15px; width: auto; display: inline-block;">
+            <form id="signInForm" class="signin-form" autocomplete="on" aria-label="Sign in">
+                <input type="text" id="userIdInput" class="form-select signin-input" placeholder="User ID" autocomplete="username" aria-label="User ID">
+                <input type="password" id="passwordInput" class="form-select signin-input" placeholder="Password" autocomplete="current-password" aria-label="Password">
+                <button type="button" id="registerOpenBtn" class="btn btn-secondary signin-create">Create account</button>
+            </form>
             <span id="sessionStatusBadge" class="session-badge" style="background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.1); color: var(--text-muted); box-shadow: none;">⚪ INACTIVE</span>
             <button id="copySessionBtn" class="btn btn-secondary" aria-label="Copy Session ID" style="margin-left: 10px; padding: 4px 10px; display: none;" title="Copy Session ID">📋 Copy ID</button>
         </div>
@@ -223,7 +227,7 @@
 
     </main>
 
-    <!-- Priority C: SecOps Real-Time Operations & Telemetry Analytics -->
+    <!-- SecOps: live telemetry and admin tools -->
     <section class="secops-section" style="margin-bottom: 25px;">
         <div class="card glass secops-card">
             <div class="card-header">
@@ -435,21 +439,40 @@
 
 </div>
 
-<!-- Priority C: Step-Up Re-Authentication Modal Overlay -->
+<!-- Step-up re-authentication dialog -->
 <div id="stepUpModal" class="stepup-modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(5, 11, 20, 0.85); backdrop-filter: blur(12px); z-index: 99999; justify-content: center; align-items: center;">
     <div class="card glass stepup-card" style="max-width: 440px; width: 90%; padding: 35px; text-align: center; border: 2px solid var(--clr-warning); box-shadow: 0 0 40px rgba(245, 158, 11, 0.25); animation: alertPulse 2s infinite;">
         <div class="shield-icon" style="font-size: 50px; margin-bottom: 15px;">🛡️</div>
         <h2 style="color: var(--clr-warning); margin-bottom: 10px; font-size: 22px; font-weight: 800;">Step-Up Re-Authentication</h2>
-        <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px; line-height: 1.5;">Continuous biometrics detected an anomaly in typing rhythm. Type your signature phrase to prove it's you, or use your Security PIN.</p>
+        <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px; line-height: 1.5;">Continuous biometrics detected an anomaly in typing rhythm. Type your signature phrase to prove it's you, or use your personal step-up PIN.</p>
 
         <div style="display: flex; flex-direction: column; gap: 15px;">
             <input type="text" id="stepUpPhraseInput" class="phrase-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type: trustguard" aria-label="Type your signature phrase">
             <div class="stepup-divider"><span>or use PIN</span></div>
-            <input type="password" id="stepUpPinInput" placeholder="Enter Security PIN..." maxlength="8" style="background: #020617; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; color: white; text-align: center; font-size: 18px; letter-spacing: 4px; font-family: var(--font-mono); outline: none;">
+            <input type="password" id="stepUpPinInput" placeholder="Your step-up PIN" maxlength="8" inputmode="numeric" style="background: #020617; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; color: white; text-align: center; font-size: 18px; letter-spacing: 4px; font-family: var(--font-mono); outline: none;">
             <button id="verifyStepUpBtn" class="btn btn-primary" style="width: 100%; padding: 14px; background: linear-gradient(135deg, #f59e0b, #d97706); border: none;">Verify & Restore Status</button>
             <p id="stepUpErrorMsg" style="color: var(--clr-suspicious); font-size: 13px; margin: 0; font-weight: 600;"></p>
         </div>
     </div>
+</div>
+
+<!-- Create account -->
+<div id="registerModal" class="register-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="registerTitle">
+    <form id="registerForm" class="card glass register-card" autocomplete="on">
+        <h2 id="registerTitle">Create your account</h2>
+        <p class="description">Your password signs you in. Your PIN is a fallback for step-up checks when your typing doesn't look like you.</p>
+        <label for="regUserId">User ID</label>
+        <input id="regUserId" class="register-input" autocomplete="username" placeholder="e.g. sandeep_01" required>
+        <label for="regPassword">Password <span class="hint">(8+ characters)</span></label>
+        <input id="regPassword" type="password" class="register-input" autocomplete="new-password" required>
+        <label for="regPin">Step-up PIN <span class="hint">(4–8 digits)</span></label>
+        <input id="regPin" type="password" class="register-input" inputmode="numeric" maxlength="8" autocomplete="off" required>
+        <p id="regMsg" class="register-msg" aria-live="polite"></p>
+        <div class="register-actions">
+            <button type="button" id="regCancelBtn" class="btn btn-secondary">Cancel</button>
+            <button type="submit" id="regSubmitBtn" class="btn btn-primary">Create account</button>
+        </div>
+    </form>
 </div>
 
 <script type="module" src="script.js"></script>

@@ -34,6 +34,7 @@ import {
     initCsvExport, lockWorkstation as _lockWorkstation
 } from "./modules/secops.js";
 import { initPhraseEnrollment, initPhraseStepUp } from "./modules/phrase.js";
+import { getCredentials, initAccountUI } from "./modules/account.js";
 
 // -----------------------------------------------------------------------
 // Session state
@@ -60,9 +61,10 @@ initBgRain();
 initKinematicsCanvas();
 initSpotlightGlow();
 initCapture(logTelemetry);
-initStepUpModal(getSessionId, getAccessToken);
+initStepUpModal(getSessionId, getAccessToken, () => lockWorkstation());
+initAccountUI(() => { const b = document.getElementById("startBtn"); if (b && !b.disabled) b.click(); });
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
-initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal());
+initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal(), () => { hideStepUpModal(); lockWorkstation(); });
 
 initAdminOverrides(getSessionId, () => lockWorkstation());
 initAuditLedger();
@@ -86,10 +88,16 @@ function scheduleReconnect() {
     }, 5000);
 }
 
+/** Sign in and start a session. Returns true on success. */
 async function startSession() {
+    const { userId, password } = getCredentials();
+    if (!userId || !password) {
+        setStatus(false, "Enter your user ID and password, or create an account.");
+        logTelemetry("Sign-in required: enter user ID and password (or Create account).", "warning");
+        return false;
+    }
     try {
-        const userIdInput = document.getElementById("userIdInput");
-        const data = await apiStartSession(userIdInput?.value || "Student_01");
+        const data = await apiStartSession(userId, password);
         sessionId = data.session_id;
         accessToken = data.access_token || null;
 
@@ -109,12 +117,20 @@ async function startSession() {
 
         if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
         phraseEnrollment.refresh();
+        return true;
     } catch (error) {
-        console.error("startSession failed:", error);
         sessionId = null;
+        if (error.status) {
+            // The server answered (wrong password, rate limit, ...): show it, don't retry in a loop.
+            setStatus(false, "Sign-in failed: " + error.message);
+            logTelemetry("Sign-in failed: " + error.message, "danger");
+            return false;
+        }
+        console.error("startSession failed:", error);
         setStatus(false, "⚠ Can't reach authentication node — retrying...");
         logTelemetry("Connection node offline. Reconnecting...", "danger");
         scheduleReconnect();
+        return false;
     }
 }
 
@@ -261,7 +277,12 @@ if (startBtn) {
         resetSession();
         if (startBtn) startBtn.disabled = true;
         if (endBtn) endBtn.disabled = false;
-        await startSession();
+        const started = await startSession();
+        if (!started && !reconnectTimeout) {
+            if (startBtn) startBtn.disabled = false;
+            if (endBtn) endBtn.disabled = true;
+            return;
+        }
         if (uploadInterval) clearInterval(uploadInterval);
         uploadInterval = setInterval(sendFeatures, 5000);
         logTelemetry("Continuous authentication scanning activated.", "system");

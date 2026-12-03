@@ -27,7 +27,7 @@ if DATABASE_URL and DATABASE_URL.startswith(("postgresql://", "postgres://")):
         # SQLAlchemy 2.1 defaults postgresql:// to psycopg 3; this project ships psycopg2.
         DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
         
-        # 🔴 Item 3: Production-Grade SQLAlchemy PostgreSQL Connection Pool
+        # PostgreSQL connection pool sized for production
         pool_size = int(os.environ.get("DB_POOL_SIZE", "10"))
         max_overflow = int(os.environ.get("DB_MAX_OVERFLOW", "20"))
         pool_timeout = int(os.environ.get("DB_POOL_TIMEOUT", "30"))
@@ -48,9 +48,9 @@ if DATABASE_URL and DATABASE_URL.startswith(("postgresql://", "postgres://")):
         logger.info("[SUCCESS] Database Connection: Connected to production PostgreSQL database with connection pooling.")
     except (OperationalError, DatabaseError) as e:
         if IS_PRODUCTION:
-            # 🔴 Item 1: Refuse startup in production mode — zero silent SQLite fallback!
+            # In production, refuse to start rather than silently falling back to SQLite
             raise RuntimeError(
-                f"🔴 PRODUCTION DATABASE FAILURE: Failed to connect to PostgreSQL database ({e}). "
+                f"PRODUCTION DATABASE FAILURE: Failed to connect to PostgreSQL database ({e}). "
                 f"Silent fallback to SQLite is strictly forbidden in production."
             ) from e
         logger.warning(f"[WARNING] PostgreSQL Connection failed ({e}). Falling back to local SQLite database in development mode.")
@@ -59,7 +59,7 @@ if DATABASE_URL and DATABASE_URL.startswith(("postgresql://", "postgres://")):
 
 if engine is None:
     if IS_PRODUCTION:
-        raise RuntimeError("🔴 PRODUCTION DATABASE FAILURE: DATABASE_URL must be configured and connected in production mode.")
+        raise RuntimeError("PRODUCTION DATABASE FAILURE: DATABASE_URL must be configured and connected in production mode.")
 
     DATABASE_URL = f"sqlite:///{SQLite_DB_PATH}"
     is_sqlite = True

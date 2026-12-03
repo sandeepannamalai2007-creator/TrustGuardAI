@@ -4,7 +4,21 @@
 // lifecycle (start), step-up verification, admin login, and admin actions.
 // ============================================================
 
-export const API_URL = "http://127.0.0.1:8000";
+/**
+ * Where the API lives:
+ *  - window.TRUSTGUARD_API_URL, if a deployment sets it (e.g. a static host in front of a separate API);
+ *  - the local API (127.0.0.1:8000) when the page is opened from a dev server or a file;
+ *  - otherwise the same origin, because the API serves this dashboard itself at /app/.
+ */
+function resolveApiUrl() {
+    if (typeof window === "undefined") return "http://127.0.0.1:8000";   // Node (unit tests)
+    if (window.TRUSTGUARD_API_URL) return window.TRUSTGUARD_API_URL.replace(/\/$/, "");
+    const { protocol, port, origin } = window.location;
+    if (protocol === "file:" || ["5500", "5501"].includes(port)) return "http://127.0.0.1:8000";
+    return origin;
+}
+
+export const API_URL = resolveApiUrl();
 
 let adminAccessToken = null;
 
@@ -28,17 +42,23 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
  * POST /session/start — creates a new backend session and returns
  * { session_id, access_token }.
  */
-export async function apiStartSession(userId = "Student_01") {
+export async function apiStartSession(userId, password) {
     const response = await fetchWithTimeout(API_URL + "/session/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: userId, demo_mode: true })
+        body: JSON.stringify({ user_id: userId, password, demo_mode: true })
     }, 10000);
+    return jsonOrThrow(response, "Sign-in failed");
+}
 
-    if (!response.ok) {
-        throw new Error("Server responded with " + response.status);
-    }
-    return response.json();
+/** POST /auth/register — create an account (password + personal step-up PIN). */
+export async function apiRegister(userId, password, stepUpPin) {
+    const response = await fetchWithTimeout(API_URL + "/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, password, step_up_pin: stepUpPin })
+    }, 10000);
+    return jsonOrThrow(response, "Registration failed");
 }
 
 /**
@@ -78,11 +98,7 @@ export async function apiVerifyStepUp(sessionId, pin, accessToken) {
         headers,
         body: JSON.stringify({ session_id: sessionId, pin })
     }, 10000);
-    if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || "Verification failed");
-    }
-    return response.json();
+    return jsonOrThrow(response, "Verification failed");
 }
 
 /**
@@ -176,11 +192,18 @@ function authHeaders(accessToken) {
     return headers;
 }
 
+/** Throws an Error carrying the server's message and HTTP status (error.status). */
 async function jsonOrThrow(response, fallback) {
     if (!response.ok) {
         let detail = fallback;
-        try { const err = await response.json(); detail = typeof err.detail === "string" ? err.detail : fallback; } catch { /* non-JSON error */ }
-        throw new Error(detail);
+        try {
+            const err = await response.json();
+            if (typeof err.detail === "string") detail = err.detail;
+            else if (Array.isArray(err.detail) && err.detail[0]?.msg) detail = err.detail[0].msg;   // 422 validation
+        } catch { /* non-JSON error */ }
+        const error = new Error(detail);
+        error.status = response.status;
+        throw error;
     }
     return response.json();
 }

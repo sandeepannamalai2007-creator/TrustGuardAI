@@ -121,6 +121,32 @@
         "far_percent": 64.3,
         "frr_percent": 0.5
       }
+    ],
+    "phrase_adaptive": [
+      {
+        "enrollment_samples": 15,
+        "later_attempts": 0,
+        "far_percent": 33.8,
+        "frr_percent": 19.0
+      },
+      {
+        "enrollment_samples": 15,
+        "later_attempts": 20,
+        "far_percent": 22.5,
+        "frr_percent": 24.2
+      },
+      {
+        "enrollment_samples": 15,
+        "later_attempts": 50,
+        "far_percent": 20.4,
+        "frr_percent": 19.6
+      },
+      {
+        "enrollment_samples": 15,
+        "later_attempts": 185,
+        "far_percent": 7.6,
+        "frr_percent": 15.8
+      }
     ]
   }
 }

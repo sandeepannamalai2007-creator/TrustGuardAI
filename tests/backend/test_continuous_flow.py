@@ -1,3 +1,5 @@
+from testing_utils import start_session
+
 """End-to-end continuous verification with the per-user window verifier."""
 import json
 
@@ -22,7 +24,7 @@ def _window(sid, rng, dwell=105.0, flight=140.0, speed=4.6):
 
 
 def test_enroll_verify_adapt_and_escalate(client, db_session):
-    data = client.post("/session/start", json={"user_id": "carol"}).json()
+    data = start_session(client, json={"user_id": "carol"}).json()
     sid, h = data["session_id"], {"Authorization": f"Bearer {data['access_token']}"}
     rng = np.random.default_rng(5)
 

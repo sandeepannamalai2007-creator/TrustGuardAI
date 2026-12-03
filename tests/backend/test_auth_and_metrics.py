@@ -1,13 +1,11 @@
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
 from auth import create_access_token, decode_access_token
 from database import Base, engine
 from fastapi.testclient import TestClient
 from main import app
+from testing_utils import start_session
 
 client = TestClient(app)
 
@@ -24,7 +22,7 @@ def test_jwt_token_creation_and_decoding():
     assert payload["session_id"] == "test-uuid"
 
 def test_session_start_returns_jwt():
-    response = client.post("/session/start", json={"user_id": "Student_JWT_Test", "demo_mode": True})
+    response = start_session(client, json={"user_id": "Student_JWT_Test", "demo_mode": True})
     assert response.status_code == 200
     data = response.json()
     assert "session_id" in data
@@ -61,7 +59,7 @@ def test_trusted_proxies_header_filtering():
     from unittest.mock import MagicMock
 
     from config import settings
-    from main import get_identifier_and_ip
+    from rate_limit import get_identifier_and_ip
 
     # 1. Untrusted socket IP -> ignores X-Forwarded-For
     req_untrusted = MagicMock()
@@ -127,7 +125,6 @@ def test_validate_production_config_redis_rejection():
         "ENV": "production",
         "JWT_SECRET_KEY": "a" * 32,
         "ADMIN_PIN": "123" + "456",
-        "STEP_UP_PIN": "999" + "999",
         "DATABASE_URL": "postgresql://user:pass@localhost:5432/trustguard",
         "ALLOWED_ORIGINS": ["https://trustguard.ai"],
         "ENABLE_HTTPS_REDIRECT": True,
@@ -158,7 +155,6 @@ def test_redis_scenario_1_valid_auth_starts_cleanly(monkeypatch):
         "ENV": "production",
         "JWT_SECRET_KEY": "a" * 32,
         "ADMIN_PIN": "123" + "456",
-        "STEP_UP_PIN": "999" + "999",
         "DATABASE_URL": "postgresql://user:pass@localhost:5432/trustguard",
         "ALLOWED_ORIGINS": ["https://trustguard.ai"],
         "ENABLE_HTTPS_REDIRECT": True,
@@ -187,7 +183,6 @@ def test_redis_scenario_2_wrong_password_refuses_startup(monkeypatch):
         "ENV": "production",
         "JWT_SECRET_KEY": "a" * 32,
         "ADMIN_PIN": "123" + "456",
-        "STEP_UP_PIN": "999" + "999",
         "DATABASE_URL": "postgresql://user:pass@localhost:5432/trustguard",
         "ALLOWED_ORIGINS": ["https://trustguard.ai"],
         "ENABLE_HTTPS_REDIRECT": True,

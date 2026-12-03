@@ -1,8 +1,13 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 from database import Base
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
+
+
+def _utcnow() -> datetime:
+    """Naive UTC timestamp (columns are timezone-less); replaces deprecated datetime.utcnow()."""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Student(Base):
@@ -12,6 +17,13 @@ class Student(Base):
     student_id = Column(String, unique=True, nullable=False)
     name = Column(String, nullable=False)
     email = Column(String, unique=True)
+    # scrypt hashes (backend/passwords.py). Null only for accounts created before
+    # login existed; those can be claimed once via /auth/register.
+    password_hash = Column(String, nullable=True)
+    pin_hash = Column(String, nullable=True)
+    # Per-account brute-force protection (routers/accounts.py)
+    failed_logins = Column(Integer, nullable=False, default=0, server_default="0")
+    locked_until = Column(DateTime, nullable=True)
 
     profiles = relationship("BehaviorProfile", back_populates="student")
     sessions = relationship("ExamSession", back_populates="student")
@@ -48,7 +60,7 @@ class EnrollmentBuffer(Base):
     typing_speed = Column(Float, nullable=False)
     mouse_velocity = Column(Float, nullable=False)
     feature_vector = Column(Text, nullable=True)  # JSON 7D window vector
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class PhraseTemplate(Base):
@@ -60,7 +72,10 @@ class PhraseTemplate(Base):
     phrase = Column(String, nullable=False)
     template = Column(Text, nullable=False)  # JSON verifier.Template
     n_samples = Column(Integer, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    # JSON list of the phrase timing vectors behind the template, so accepted
+    # step-up attempts can be added and the template refitted.
+    samples = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class ExamSession(Base):
@@ -69,7 +84,7 @@ class ExamSession(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     student_id = Column(Integer, ForeignKey("students.id"))
-    start_time = Column(DateTime, default=datetime.utcnow)
+    start_time = Column(DateTime, default=_utcnow)
     end_time = Column(DateTime)
 
     student = relationship("Student", back_populates="sessions")
@@ -81,7 +96,7 @@ class TrustLog(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("exam_sessions.id"))
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=_utcnow)
     trust_score = Column(Float)
     decision_score = Column(Float)
     avg_dwell = Column(Float)
@@ -99,7 +114,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    timestamp = Column(DateTime, default=datetime.utcnow, nullable=False)
+    timestamp = Column(DateTime, default=_utcnow, nullable=False)
     actor = Column(String, nullable=False)
     action = Column(String, nullable=False)
     target = Column(String, nullable=False)

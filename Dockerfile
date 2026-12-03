@@ -55,6 +55,7 @@ RUN chown -R trustguard:trustguard /app
 # Copy application source, migrations, and entrypoint script
 COPY --chown=trustguard:trustguard backend /app/backend
 COPY --chown=trustguard:trustguard ml /app/ml
+COPY --chown=trustguard:trustguard frontend /app/frontend
 COPY --chown=trustguard:trustguard alembic /app/alembic
 COPY --chown=trustguard:trustguard alembic.ini /app/alembic.ini
 COPY --chown=trustguard:trustguard docker-entrypoint.sh /app/docker-entrypoint.sh
@@ -63,7 +64,7 @@ RUN chmod +x /app/docker-entrypoint.sh
 
 # Container Healthcheck using /live probe
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/live || exit 1
+    CMD curl -f "http://localhost:${PORT:-8000}/live" || exit 1
 
 EXPOSE 8000
 

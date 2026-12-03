@@ -1,3 +1,5 @@
+from testing_utils import start_session
+
 
 def test_api_session_flow(client):
 
@@ -7,7 +9,7 @@ def test_api_session_flow(client):
         "demo_mode": True
     }
     
-    response = client.post("/session/start", json=start_data)
+    response = start_session(client, json=start_data)
     assert response.status_code == 200
     data = response.json()
     assert "session_id" in data

@@ -56,7 +56,7 @@ export function hideStepUpModal() {
     if (modal) modal.style.display = "none";
 }
 
-export function initStepUpModal(getSessionId, getAccessToken) {
+export function initStepUpModal(getSessionId, getAccessToken, onLocked = () => {}) {
     const verifyStepUpBtn = document.getElementById("verifyStepUpBtn");
     const stepUpPinInput = document.getElementById("stepUpPinInput");
     const stepUpErrorMsg = document.getElementById("stepUpErrorMsg");
@@ -80,6 +80,7 @@ export function initStepUpModal(getSessionId, getAccessToken) {
         } catch (error) {
             if (stepUpErrorMsg) stepUpErrorMsg.textContent = "❌ " + error.message;
             logTelemetry("Step-Up verification failed: " + error.message, "danger");
+            if (error.status === 423) { hideStepUpModal(); onLocked(); }   // too many wrong attempts
         }
     });
 }
@@ -246,6 +247,9 @@ export function lockWorkstation(uploadInterval, botInterval, resetSession, start
     const simRandBtn = document.getElementById("simRandBtn");
 
     if (typingArea) { typingArea.value = ""; typingArea.disabled = true; typingArea.placeholder = "🔴 WORKSTATION LOCKED - Biometrics Policy Violated"; }
+    // Whoever is at the keyboard must re-enter the password to get a new session.
+    const passwordInput = document.getElementById("passwordInput");
+    if (passwordInput) passwordInput.value = "";
     if (simStopBtn) simStopBtn.disabled = true;
     if (simBotBtn) simBotBtn.disabled = true;
     if (simRandBtn) simRandBtn.disabled = true;
@@ -266,7 +270,7 @@ export function lockWorkstation(uploadInterval, botInterval, resetSession, start
                 <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#ff0055" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:25px;filter:drop-shadow(0 0 8px rgba(255,0,85,0.6));"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                 <h1 style="color:#ff0055;margin-bottom:15px;font-size:2.2rem;font-weight:800;letter-spacing:2px;text-transform:uppercase;">🔒 WORKSTATION LOCKED</h1>
                 <p style="color:#cbd5e1;margin-bottom:35px;line-height:1.6;font-size:1.1rem;max-width:440px;margin-left:auto;margin-right:auto;">Continuous identity authentication has suspended this terminal session due to consecutive keystroke anomalies or script bot spoofing signals.</p>
-                <button id="lockResetBtn" style="padding:14px 35px;font-size:1.05rem;font-weight:700;color:#ffffff;background:#ff0055;border:none;border-radius:8px;cursor:pointer;text-transform:uppercase;letter-spacing:1.5px;transition:all 0.3s;box-shadow:0 0 15px rgba(255,0,85,0.3);">Unlock & Restart Session</button>
+                <button id="lockResetBtn" style="padding:14px 35px;font-size:1.05rem;font-weight:700;color:#ffffff;background:#ff0055;border:none;border-radius:8px;cursor:pointer;text-transform:uppercase;letter-spacing:1.5px;transition:all 0.3s;box-shadow:0 0 15px rgba(255,0,85,0.3);">Sign in again</button>
             </div>
             <style>@keyframes lockGlow{from{box-shadow:0 0 20px rgba(255,0,85,0.15);transform:scale(0.98);}to{box-shadow:0 0 45px rgba(255,0,85,0.35);transform:scale(1);}}</style>
         `;
@@ -277,7 +281,12 @@ export function lockWorkstation(uploadInterval, botInterval, resetSession, start
             if (simBotBtn) simBotBtn.disabled = false;
             if (simRandBtn) simRandBtn.disabled = false;
             resetSession();
-            startSession();
+            // A new session needs the password again (it was cleared when the lock happened).
+            const startBtn = document.getElementById("startBtn");
+            const endBtn = document.getElementById("endBtn");
+            if (startBtn) startBtn.disabled = false;
+            if (endBtn) endBtn.disabled = true;
+            document.getElementById("passwordInput")?.focus();
         });
     }
 }

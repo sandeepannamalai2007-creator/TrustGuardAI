@@ -29,7 +29,8 @@ def get_url():
                 "Silent fallback to local SQLite is strictly forbidden in production."
             )
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        sqlite_path = os.path.abspath(os.path.join(base_dir, "..", "trustguard.db"))
+        # Same override as backend/database.py, so migrations and the app use one file.
+        sqlite_path = os.environ.get("TRUSTGUARD_SQLITE_PATH") or os.path.abspath(os.path.join(base_dir, "..", "trustguard.db"))
         url = f"sqlite:///{sqlite_path}"
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)

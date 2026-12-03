@@ -6,7 +6,7 @@ from profile_service import update_student_profile
 
 def test_profile_poisoning_resistance():
     """
-    Security Experiment (Requirement 12):
+    Security experiment:
     Tests profile baseline adaptation against deliberate poisoning attacks.
     An attacker attempts to gradually shift a legitimate user's profile from 100ms dwell to 350ms dwell.
     Verifies that multi-factor criteria (High Trust + High Similarity + Stable State + Observation Window)

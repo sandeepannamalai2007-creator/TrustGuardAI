@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
-
-from backend.main import app, settings
+from main import app, settings
+from testing_utils import TEST_PIN, start_session
 
 client = TestClient(app)
 
@@ -14,7 +14,7 @@ def test_e2e_full_session_flow():
     5. Trigger step-up verification (/session/step-up/verify) with JWT + PIN
     """
     # Step 1: Start Session with Admin PIN to obtain Admin-scoped JWT
-    start_resp = client.post("/session/start", json={
+    start_resp = start_session(client, json={
         "user_id": "IntegrationStudent",
         "demo_mode": True,
         "admin_pin": settings.ADMIN_PIN
@@ -70,7 +70,7 @@ def test_e2e_full_session_flow():
     # Step 5: Verify Step-Up Re-Authentication (/session/step-up/verify with JWT + PIN)
     stepup_resp = client.post(
         "/session/step-up/verify",
-        json={"session_id": session_id, "pin": settings.STEP_UP_PIN},
+        json={"session_id": session_id, "pin": TEST_PIN},
         headers=headers
     )
     assert stepup_resp.status_code == 200

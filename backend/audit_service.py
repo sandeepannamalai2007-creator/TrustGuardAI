@@ -1,5 +1,5 @@
 import hashlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from db_models import AuditLog
 from logging_config import log_security_event
@@ -39,7 +39,7 @@ def record_audit_event(
     latest = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
     previous_hash = latest.event_hash if latest else GENESIS_HASH
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     timestamp_iso = now.isoformat()
 
     event_hash = calculate_entry_hash(
@@ -101,7 +101,7 @@ def verify_audit_log_chain(db: Session) -> dict:
                 "reason": f"Mismatched previous_hash at record {record.id}. Expected {expected_previous_hash}, got {record.previous_hash}",
             }
 
-        timestamp_iso = record.timestamp.replace(tzinfo=timezone.utc).isoformat() if record.timestamp.tzinfo is None else record.timestamp.isoformat()
+        timestamp_iso = record.timestamp.replace(tzinfo=UTC).isoformat() if record.timestamp.tzinfo is None else record.timestamp.isoformat()
         recomputed_hash = calculate_entry_hash(
             previous_hash=record.previous_hash,
             timestamp_iso=timestamp_iso,

@@ -1,4 +1,5 @@
-from backend.config import settings
+from config import settings
+from testing_utils import start_session
 
 
 def test_secure_ledger_api(client):
@@ -7,7 +8,7 @@ def test_secure_ledger_api(client):
     assert r.status_code == 401
 
     # Obtain Admin Bearer Token
-    start_resp = client.post("/session/start", json={
+    start_resp = start_session(client, json={
         "user_id": "LedgerAdminTest",
         "demo_mode": True,
         "admin_pin": settings.ADMIN_PIN
