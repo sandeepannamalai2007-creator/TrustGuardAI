@@ -73,7 +73,7 @@ initAdminOverrides(getSessionId, () => lockWorkstation());
 initAuditLedger();
 initCsvExport();
 
-window.addEventListener("resize", () => drawSecOpsChart([]));
+window.addEventListener("resize", () => drawSecOpsChart());   // redraw the same data at the new size
 document.addEventListener("DOMContentLoaded", () => drawSecOpsChart([]));
 
 // -----------------------------------------------------------------------
