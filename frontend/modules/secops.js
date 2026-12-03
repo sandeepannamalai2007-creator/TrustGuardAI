@@ -7,13 +7,13 @@
 
 import { apiVerifyStepUp, apiOverrideLock, apiOverrideUnlock,
          apiFetchAuditLogs, apiExportCsv } from "./api.js";
-import { logTelemetry, updateLiveStatus } from "./ui.js";
+import { getThreshold, logTelemetry, updateLiveStatus } from "./ui.js";
 import { drawSecOpsChart } from "./canvas.js";
 
 // -----------------------------------------------------------------------
 // SecOps telemetry history & counter badges
 // -----------------------------------------------------------------------
-let secopsHistory = [100];
+let secopsHistory = [];
 
 export function recordSecOpsTelemetry(score, state) {
     secopsHistory.push(score);
@@ -36,7 +36,7 @@ export function recordSecOpsTelemetry(score, state) {
         if (warningBadge) warningBadge.textContent = "WARNING: 0";
         if (lockedBadge) lockedBadge.textContent = "LOCKED: 0";
     }
-    drawSecOpsChart(secopsHistory);
+    drawSecOpsChart(secopsHistory, getThreshold());
 }
 
 // -----------------------------------------------------------------------
