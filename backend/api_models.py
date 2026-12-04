@@ -236,6 +236,41 @@ class StudentSummary(BaseModel):
     last_session_at: datetime | None
 
 
+class PolicyValues(BaseModel):
+    accept_threshold: float
+    adaptive_threshold: bool
+    escalation_windows: int
+    deescalation_windows: int
+    max_step_up_failures: int
+    max_failed_logins: int
+    login_lockout_minutes: int
+    session_timeout_minutes: int
+    enrollment_retention_days: int
+    trust_log_retention_days: int
+
+
+class PolicyResponse(PolicyValues):
+    updated_by: str | None = None
+    updated_at: datetime | None = None
+    limits: dict[str, tuple[float, float]]
+
+
+class PolicyUpdateRequest(BaseModel):
+    """Only the settings to change, plus the admin PIN. Unknown settings are rejected."""
+    model_config = ConfigDict(extra="forbid")
+    admin_pin: str = Field(..., min_length=1, max_length=10)
+    accept_threshold: float | None = Field(None, ge=20, le=90)
+    adaptive_threshold: bool | None = None
+    escalation_windows: int | None = Field(None, ge=1, le=10)
+    deescalation_windows: int | None = Field(None, ge=1, le=10)
+    max_step_up_failures: int | None = Field(None, ge=1, le=10)
+    max_failed_logins: int | None = Field(None, ge=3, le=20)
+    login_lockout_minutes: int | None = Field(None, ge=1, le=1440)
+    session_timeout_minutes: int | None = Field(None, ge=10, le=720)
+    enrollment_retention_days: int | None = Field(None, ge=1, le=365)
+    trust_log_retention_days: int | None = Field(None, ge=7, le=730)
+
+
 class AccountUnlockRequest(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=64)
     admin_pin: str = Field(..., min_length=1, max_length=10)

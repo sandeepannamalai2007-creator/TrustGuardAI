@@ -18,6 +18,7 @@ from deps import admin_pin_ok, client_ip
 from fastapi import APIRouter, Depends, HTTPException, Request
 from metrics import metrics_collector
 from passwords import burn_time, hash_secret, verify_secret
+from policy import get_policy
 from rate_limit import limiter
 from session_manager import create_session, set_exam_session_id
 from sqlalchemy.orm import Session
@@ -27,8 +28,6 @@ router = APIRouter(tags=["accounts"])
 
 # Per-account brute-force protection (on top of the per-IP rate limit):
 # after this many consecutive wrong passwords the account is locked for a while.
-MAX_FAILED_LOGINS = 5
-LOGIN_LOCKOUT = timedelta(minutes=15)
 
 
 def _now() -> datetime:
@@ -94,9 +93,11 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
     if not ok:
         details = "Invalid user ID or password."
         if student is not None and student.password_hash:
-            failures = crud.record_failed_login(db, student, MAX_FAILED_LOGINS, _now() + LOGIN_LOCKOUT)
-            if failures >= MAX_FAILED_LOGINS:
-                details += f" Account locked for {int(LOGIN_LOCKOUT.total_seconds() // 60)} minutes after {failures} failures."
+            pol = get_policy(db)
+            failures = crud.record_failed_login(db, student, pol.max_failed_logins,
+                                                _now() + timedelta(minutes=pol.login_lockout_minutes))
+            if failures >= pol.max_failed_logins:
+                details += f" Account locked for {pol.login_lockout_minutes} minutes after {failures} failures."
         record_audit_event(db=db, actor=payload.user_id, action="login", target="session_start",
                            result="FAILURE", details=details, ip_address=ip)
         metrics_collector.record_auth_failure()
@@ -119,7 +120,10 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
     set_exam_session_id(session["session_id"], exam_session.id)
 
     role = "admin" if admin_pin_ok(payload.admin_pin) else "user"
-    access_token = create_access_token(data={"sub": payload.user_id, "session_id": session["session_id"], "role": role})
+    access_token = create_access_token(
+        data={"sub": payload.user_id, "session_id": session["session_id"], "role": role},
+        expires_delta=timedelta(minutes=get_policy(db).session_timeout_minutes),
+    )
     record_audit_event(db=db, actor=payload.user_id, action="login", target=session["session_id"],
                        result="SUCCESS", details=f"Session started (role={role}).", ip_address=ip)
 

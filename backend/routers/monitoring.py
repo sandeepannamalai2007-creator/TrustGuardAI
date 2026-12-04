@@ -13,6 +13,7 @@ from database import get_db
 from deps import client_ip, get_owned_session
 from fastapi import APIRouter, Depends, HTTPException, Request
 from metrics import metrics_collector
+from policy import get_policy
 from profile_matcher import compare_with_profile, compute_adaptive_threshold
 from profile_service import ENROLLMENT_WINDOWS, update_student_profile
 from session_manager import delete_session, save_session
@@ -43,6 +44,12 @@ def _evaluate(db: Session, student, features: dict, profile):
     else:
         explanations = ["Profile enrollment in progress — establishing behavioral baseline."]
     return calculate_trust_score(features, similarity), similarity, explanations
+
+
+def effective_threshold(pol, per_student: float | None) -> float:
+    """Policy threshold, shifted by the per-student adjustment (+/-15 around 50) if enabled."""
+    shift = (per_student - 50.0) if (pol.adaptive_threshold and per_student is not None) else 0.0
+    return round(min(95.0, max(5.0, pol.accept_threshold + shift)), 1)
 
 
 def _lock_account(db: Session, session: dict, session_id: str, reason: str, ip: str) -> None:
@@ -152,11 +159,14 @@ def receive_features(
                 next_nonce=next_nonce,
             )
 
-    adaptive_threshold = compute_adaptive_threshold(db, profile) if profile else 50.0
+    pol = get_policy(db)
+    adaptive_threshold = effective_threshold(pol, compute_adaptive_threshold(db, profile) if profile else None)
     trust_score, similarity, explanations = _evaluate(db, student, features, profile)
     session["last_trust_score"] = trust_score
     metrics_collector.record_trust_score(trust_score)
-    new_state = update_security_state(session, trust_score, adaptive_threshold=adaptive_threshold)
+    new_state = update_security_state(session, trust_score, adaptive_threshold=adaptive_threshold,
+                                      escalate_after=pol.escalation_windows,
+                                      deescalate_after=pol.deescalation_windows)
 
     # Adapt the baseline only if the poisoning shield allows it (high trust + similarity,
     # NORMAL state, several good windows in a row) - see profile_service.

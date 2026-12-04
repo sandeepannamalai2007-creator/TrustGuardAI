@@ -63,6 +63,8 @@ The per-subject EER above uses the best threshold *for each subject* and 200 enr
 | | 50 | 65.0% | 11.4% |
 | | 200 | 64.3% | 0.5% |
 
+**Per-student threshold shift (not evaluated).** On top of the policy threshold (default 50), the app can shift each student's threshold by up to ±15 points: stricter for students whose window averages are very steady, more lenient for variable typists (`profile_matcher.compute_adaptive_threshold`). This heuristic is **not** part of the benchmark above, so its effect on false accepts and false rejects is unknown. It stays on by default to preserve existing behaviour, and admins can switch it off with the `adaptive_threshold` policy setting. Evaluating it on the CMU data is an open item.
+
 **Adaptive phrase template.** In the app, every accepted step-up attempt is added to the user's phrase template, which is then refitted (newest 60 kept). Simulated on held-out subjects: enroll on 15 attempts, then feed the next attempts from the same early sessions through the verifier, then test on later days.
 
 | Attempts after enrollment | False accept | False reject |
