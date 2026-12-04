@@ -8,13 +8,16 @@ on every window (crud.touch_exam_session), not from the short-lived session stor
 """
 import json
 import re
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 
+import policy
 import session_manager
 from api_models import (
     AuditPage,
     DashboardEvent,
     OverviewResponse,
+    PolicyResponse,
     SessionDetail,
     SessionSummary,
     StudentSummary,
@@ -36,7 +39,6 @@ from db_models import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-from trust_engine import TRUST_THRESHOLD
 
 router = APIRouter(prefix="/admin", tags=["dashboard"], dependencies=[Depends(verify_admin_token)])
 
@@ -154,7 +156,7 @@ def overview(
         needs_review=sum(1 for s in active if s.security_state != "NORMAL"),
         locked_accounts=db.query(func.count(Student.id)).filter(Student.review_locked_at.isnot(None)).scalar(),
         average_trust=round(sum(scores) / len(scores), 1) if scores else None,
-        accept_threshold=float(TRUST_THRESHOLD),
+        accept_threshold=float(policy.get_policy(db).accept_threshold),
         step_ups_passed=count("step_up_success"),
         step_ups_failed=count("step_up_failure"),
         trust_trend=trend,
@@ -270,3 +272,15 @@ def students(q: str | None = Query(None, max_length=64), limit: int = Query(200,
             last_session_at=last.get(s.id),
         ))
     return out
+
+
+def policy_response(db: Session) -> PolicyResponse:
+    updated_by, updated_at = policy.policy_meta(db)
+    return PolicyResponse(**asdict(policy.get_policy(db)), updated_by=updated_by, updated_at=updated_at,
+                          limits=policy.LIMITS)
+
+
+@router.get("/policy", response_model=PolicyResponse)
+def get_security_policy(db: Session = Depends(get_db)):
+    """The policy in force. Change it with PUT /admin/policy (needs the admin PIN)."""
+    return policy_response(db)

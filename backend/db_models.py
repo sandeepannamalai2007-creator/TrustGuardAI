@@ -118,6 +118,16 @@ class TrustLog(Base):
     session = relationship("ExamSession", back_populates="trust_logs")
 
 
+class SecurityPolicy(Base):
+    """Single row (id=1): the admin-editable security policy as JSON (backend/policy.py)."""
+    __tablename__ = "security_policy"
+
+    id = Column(Integer, primary_key=True)
+    values_json = Column(Text, nullable=False)
+    updated_at = Column(DateTime, nullable=True)
+    updated_by = Column(String(64), nullable=True)
+
+
 class AuditLog(Base):
     """
     Cryptographically verifiable tamper-evident security audit log with SHA-256 hash chaining.

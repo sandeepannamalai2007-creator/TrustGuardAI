@@ -17,6 +17,7 @@ from deps import client_ip, get_owned_session
 from fastapi import APIRouter, Depends, HTTPException, Request
 from metrics import metrics_collector
 from passwords import verify_secret
+from policy import get_policy
 from rate_limit import limiter
 from session_manager import save_session
 from sqlalchemy.orm import Session
@@ -29,7 +30,6 @@ router = APIRouter(tags=["verification"])
 
 PHRASE_MIN_ATTEMPTS = 10
 PHRASE_ACCEPT_THRESHOLD = 50.0
-MAX_STEP_UP_FAILURES = 5
 # Accepted step-up attempts are added to the phrase template (newest MAX_PHRASE_SAMPLES
 # kept), so it follows the user's typing over time. On the CMU benchmark this cuts
 # false accepts from 33.8% to 20.4% after 50 attempts (ml/benchmark.py). Only
@@ -72,7 +72,7 @@ def verify_step_up(
         # Repeated wrong answers lock the workstation instead of allowing unlimited guessing.
         failures = session.get("step_up_failures", 0) + 1
         session["step_up_failures"] = failures
-        if failures >= MAX_STEP_UP_FAILURES:
+        if failures >= get_policy(db).max_step_up_failures:
             session["security_state"] = "LOCKED"
             crud.lock_for_review(db, session["user_id"], f"{failures} failed step-up attempts")
             details += f" Locked after {failures} failed step-up attempts."

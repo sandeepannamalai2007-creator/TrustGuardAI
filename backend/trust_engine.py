@@ -103,7 +103,9 @@ def global_plausibility(features) -> float | None:
 
 
 
-def update_security_state(session: dict, trust_score: float, adaptive_threshold: float = TRUST_THRESHOLD) -> str:
+def update_security_state(session: dict, trust_score: float, adaptive_threshold: float = TRUST_THRESHOLD,
+                          escalate_after: int = ESCALATION_THRESHOLD,
+                          deescalate_after: int = DEESCALATION_THRESHOLD) -> str:
     """
     Enforces security state transitions with hysteresis:
     NORMAL -> SUSPICIOUS -> HIGH_RISK -> LOCKED
@@ -134,7 +136,7 @@ def update_security_state(session: dict, trust_score: float, adaptive_threshold:
         low_trust_count += 1
         high_trust_count = 0
         
-        if low_trust_count >= ESCALATION_THRESHOLD:
+        if low_trust_count >= escalate_after:
             old_state = current_state
             if current_state == "NORMAL":
                 current_state = "SUSPICIOUS"
@@ -149,7 +151,7 @@ def update_security_state(session: dict, trust_score: float, adaptive_threshold:
         high_trust_count += 1
         low_trust_count = 0
         
-        if high_trust_count >= DEESCALATION_THRESHOLD and current_state != "NORMAL":
+        if high_trust_count >= deescalate_after and current_state != "NORMAL":
             if current_state == "HIGH_RISK":
                 current_state = "SUSPICIOUS"
             elif current_state == "SUSPICIOUS":

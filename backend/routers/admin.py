@@ -2,7 +2,14 @@
 import logging
 
 import crud
-from api_models import AccountUnlockRequest, OverrideLockRequest, OverrideUnlockRequest
+import policy
+from api_models import (
+    AccountUnlockRequest,
+    OverrideLockRequest,
+    OverrideUnlockRequest,
+    PolicyResponse,
+    PolicyUpdateRequest,
+)
 from audit_service import record_audit_event, verify_audit_log_chain
 from auth import verify_admin_token
 from config import settings
@@ -12,6 +19,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from metrics import metrics_collector
 from rate_limit import limiter
 from retention import enforce_data_retention_policy
+from routers.dashboard import policy_response
 from session_manager import get_session, save_session
 from sqlalchemy.orm import Session
 
@@ -132,6 +140,30 @@ def unlock_account(
                        details="Account review lock cleared by administrator.", ip_address=ip)
     metrics_collector.record_admin_override()
     return {"status": "success", "message": "Account unlocked. The student can sign in again.", "user_id": payload.user_id}
+
+
+@router.put("/admin/policy", response_model=PolicyResponse)
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def update_security_policy(
+    request: Request,
+    payload: PolicyUpdateRequest,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Change security policy settings. Applies to the next window, step-up or sign-in."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, payload.admin_pin, actor, "policy_update", "security_policy", ip, "policy update")
+    changes = payload.model_dump(exclude_none=True, exclude={"admin_pin"})
+    try:
+        _, diff = policy.update_policy(db, changes, actor)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    if diff:
+        summary = ", ".join(f"{k} {old} -> {new}" for k, (old, new) in diff.items())
+        record_audit_event(db=db, actor=actor, action="policy_update", target="security_policy",
+                           result="SUCCESS", details=summary, ip_address=ip)
+        logger.warning(f"[POLICY] {actor} changed: {summary}")
+    return policy_response(db)
 
 
 @router.get("/session/export/csv")

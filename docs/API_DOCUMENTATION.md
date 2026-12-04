@@ -124,6 +124,27 @@ All need an admin bearer token from `POST /admin/login`; a student token gets `4
 | `GET /admin/audit?action=&q=&before_id=&limit=50` | Audit entries newest first; page with `next_before_id`. |
 | `GET /admin/students?q=` | Accounts with enrollment status (`NOT_STARTED`, `ENROLLING`, `COMPLETE`), baseline windows, signature samples, account lock and last session time. |
 
+## Security policy
+`GET /admin/policy` (admin token) returns the rules in force, who changed them last and when, and the allowed range for each. `PUT /admin/policy` changes them. It needs the admin token **and** `admin_pin` in the body, takes only the settings to change, rejects unknown settings, and writes one `policy_update` audit entry listing each `old -> new` value. Changes apply to the next window, step-up or sign-in.
+
+| Setting | Default | Range | Effect |
+|---|---|---|---|
+| `accept_threshold` | 50 | 20–90 | A window scoring below this counts as low trust |
+| `adaptive_threshold` | true | – | Shift the threshold ±15 per student by how steady their typing is (not benchmarked; see `docs/ML_EVALUATION.md`) |
+| `escalation_windows` | 3 | 1–10 | Low windows in a row to move up one state |
+| `deescalation_windows` | 2 | 1–10 | Good windows in a row to move down one state |
+| `max_step_up_failures` | 5 | 1–10 | Failed step-ups before the session and account lock |
+| `max_failed_logins` | 5 | 3–20 | Wrong passwords before sign-in pauses |
+| `login_lockout_minutes` | 15 | 1–1440 | Length of that pause |
+| `session_timeout_minutes` | 60 | 10–720 | Lifetime of tokens issued at sign-in |
+| `enrollment_retention_days` | 30 | 1–365 | Raw enrollment windows older than this are deleted by retention cleanup |
+| `trust_log_retention_days` | 90 | 7–730 | Same, for per-window trust logs |
+
+```json
+PUT /admin/policy
+{ "admin_pin": "...", "accept_threshold": 55, "escalation_windows": 2 }
+```
+
 ## `POST /admin/accounts/unlock`
 Clears an account's review lock, for example after an invigilator has checked the student's ID. Needs an admin bearer token and the admin PIN.
 
