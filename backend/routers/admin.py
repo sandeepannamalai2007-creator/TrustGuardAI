@@ -75,6 +75,8 @@ def override_lock(
     session["security_state"] = "LOCKED"
     save_session(payload.session_id, session)
     crud.lock_for_review(db, session["user_id"], "Locked by an administrator")
+    crud.touch_exam_session(db, session.get("exam_session_id"), state="LOCKED",
+                            explanations=["Locked by an administrator."])
 
     record_audit_event(db=db, actor=actor, action="session_lock", target=payload.session_id, result="SUCCESS",
                        details="Session forcibly locked by administrator.", ip_address=ip)
@@ -103,6 +105,8 @@ def override_unlock(
                    step_up_completed=True, step_up_failures=0)
     save_session(payload.session_id, session)
     crud.clear_review_lock(db, session["user_id"])
+    crud.touch_exam_session(db, session.get("exam_session_id"), state="NORMAL", low_windows=0,
+                            explanations=["Unlocked by an administrator."])
 
     record_audit_event(db=db, actor=actor, action="session_unlock", target=payload.session_id, result="SUCCESS",
                        details="Session emergency unlock granted by administrator.", ip_address=ip)

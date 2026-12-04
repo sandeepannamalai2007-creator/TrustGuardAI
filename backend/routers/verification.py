@@ -79,6 +79,7 @@ def verify_step_up(
             http_detail = "Too many failed step-up attempts. Workstation locked; an administrator must unlock it."
             status_code = 423
         save_session(payload.session_id, session)
+        crud.touch_exam_session(db, session.get("exam_session_id"), state=session["security_state"])
         record_audit_event(db=db, actor=actor, action="step_up_failure", target=payload.session_id,
                            result="FAILURE", details=details, ip_address=ip)
         metrics_collector.record_step_up_failure()
@@ -111,6 +112,7 @@ def verify_step_up(
     session.update(security_state="NORMAL", low_trust_count=0, high_trust_count=0,
                    step_up_completed=True, step_up_failures=0)
     save_session(payload.session_id, session)
+    crud.touch_exam_session(db, session.get("exam_session_id"), state="NORMAL", low_windows=0)
     record_audit_event(db=db, actor=actor, action="step_up_success", target=payload.session_id, result="SUCCESS",
                        details=f"Step-Up re-authentication succeeded via {method}. Workstation restored to NORMAL.",
                        ip_address=ip)

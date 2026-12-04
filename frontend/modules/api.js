@@ -65,6 +65,16 @@ export async function apiRegister(userId, password, stepUpPin) {
  * POST /session/features — submits a biometric feature vector.
  * Requires a valid Bearer token matching session_id and user_id.
  */
+/** POST /session/end — sign out of a monitored session. */
+export async function apiEndSession(sessionId, accessToken) {
+    const response = await fetchWithTimeout(`${API_URL}/session/end`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}` },
+        body: JSON.stringify({ session_id: sessionId })
+    }, 10000);
+    return jsonOrThrow(response, "Sign-out failed");
+}
+
 export async function apiSendFeatures(featureVector, accessToken) {
     const headers = { "Content-Type": "application/json" };
     if (accessToken) {

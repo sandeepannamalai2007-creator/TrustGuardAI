@@ -114,7 +114,8 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         )
     session = create_session(payload.user_id, payload.demo_mode)
     # DB-backed exam session so trust logs can be tied back to this session.
-    exam_session = crud.create_exam_session(db, student.id)
+    exam_session = crud.create_exam_session(db, student.id, session_uuid=session["session_id"],
+                                            user_agent=request.headers.get("user-agent"))
     set_exam_session_id(session["session_id"], exam_session.id)
 
     role = "admin" if admin_pin_ok(payload.admin_pin) else "user"

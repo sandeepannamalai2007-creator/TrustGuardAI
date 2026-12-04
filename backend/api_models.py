@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # ==========================
@@ -139,6 +141,99 @@ class StepUpVerifyRequest(BaseModel):
 class OverrideLockRequest(BaseModel):
     session_id: str
     admin_pin: str = Field(..., min_length=1, max_length=10)
+
+
+class SessionEndRequest(BaseModel):
+    session_id: str = Field(..., max_length=64)
+
+
+# ---------------------------------------------------------------- proctor dashboard (read-only)
+class DashboardEvent(BaseModel):
+    id: int
+    timestamp: datetime
+    actor: str
+    action: str
+    target: str
+    result: str
+    details: str | None = None
+
+
+class SessionSummary(BaseModel):
+    session_id: str | None
+    user_id: str
+    name: str
+    started_at: datetime | None
+    last_seen_at: datetime | None
+    ended_at: datetime | None
+    active: bool
+    duration_s: float
+    device: str | None
+    security_state: str
+    enrolling: bool
+    trust_score: float | None
+    low_windows: int
+    explanations: list[str]
+
+
+class TrustPoint(BaseModel):
+    timestamp: datetime
+    trust_score: float
+
+
+class SessionDetail(SessionSummary):
+    trust_history: list[TrustPoint]
+    events: list[DashboardEvent]
+    account_locked: bool
+    account_lock_reason: str | None
+
+
+class TrendBucket(BaseModel):
+    start: datetime
+    average: float | None
+    lowest: float | None
+    windows: int
+
+
+class OverviewResponse(BaseModel):
+    generated_at: datetime
+    window_minutes: int
+    active_sessions: int
+    states: dict[str, int]
+    enrolling: int
+    needs_review: int
+    locked_accounts: int
+    average_trust: float | None
+    accept_threshold: float
+    step_ups_passed: int
+    step_ups_failed: int
+    trust_trend: list[TrendBucket]
+    recent_events: list[DashboardEvent]
+    audit_entries: int
+    session_store: str
+
+
+class Threat(BaseModel):
+    session: SessionSummary
+    severity: str
+    detected_at: datetime | None
+    reasons: list[str]
+
+
+class AuditPage(BaseModel):
+    items: list[DashboardEvent]
+    next_before_id: int | None
+
+
+class StudentSummary(BaseModel):
+    user_id: str
+    name: str
+    has_password: bool
+    enrollment_status: str
+    baseline_windows: int
+    signature_samples: int
+    account_locked: bool
+    account_lock_reason: str | None
+    last_session_at: datetime | None
 
 
 class AccountUnlockRequest(BaseModel):

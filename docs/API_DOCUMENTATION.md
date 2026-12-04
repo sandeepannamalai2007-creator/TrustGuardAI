@@ -109,6 +109,21 @@ The first 5 usable windows enroll the user's baseline. After that, each window i
 
 `plausibility_score` comes from a global model trained on all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
 
+## `POST /session/end`
+Signs out of a monitored session (`{"session_id": "..."}`, user bearer token). The session stops counting as active on the dashboard.
+
+## Proctor dashboard (read-only)
+All need an admin bearer token from `POST /admin/login`; a student token gets `403`. Live session state comes from the `exam_sessions` table, which monitoring updates on every window. A session counts as **active** until it signs out or sends nothing for 2 minutes.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /admin/overview?window_minutes=60` | Active sessions, count per state, sessions needing review, locked accounts, average trust, step-ups passed/failed, a 12-bucket trust trend (average and lowest), the 8 newest audit events. `window_minutes` is 60, 1440 or 10080. |
+| `GET /admin/sessions?state=&q=&active_only=true&limit=100` | One row per session: user, device (from the browser's user agent), duration, last trust score, state, whether still enrolling, low-trust windows in a row, latest explanations. |
+| `GET /admin/sessions/{session_id}` | The same, plus up to 500 trust-history points, the session's audit events, and the account lock status and reason. |
+| `GET /admin/threats?hours=24` | Sessions not in `NORMAL`, most severe first (`LOCKED` critical, `HIGH_RISK` high, `SUSPICIOUS` medium), with the verifier's reasons. |
+| `GET /admin/audit?action=&q=&before_id=&limit=50` | Audit entries newest first; page with `next_before_id`. |
+| `GET /admin/students?q=` | Accounts with enrollment status (`NOT_STARTED`, `ENROLLING`, `COMPLETE`), baseline windows, signature samples, account lock and last session time. |
+
 ## `POST /admin/accounts/unlock`
 Clears an account's review lock, for example after an invigilator has checked the student's ID. Needs an admin bearer token and the admin PIN.
 
