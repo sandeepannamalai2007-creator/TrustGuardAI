@@ -51,6 +51,7 @@ Signs in and starts a continuous authentication session.
 
 **Error Codes:**
 - `401 Unauthorized` — `"Invalid user ID or password"`. The message and response time are the same whether or not the user exists.
+- `423 Locked` — The account is locked for review because one of its sessions was LOCKED (scripted typing, trust low through every risk level, 5 failed step-ups, or an admin lock). Returned only after the password is verified, so it doesn't reveal that an account exists. Only an admin can clear it (`POST /admin/accounts/unlock` or `POST /session/override/unlock`).
 - `429 Too Many Requests` — Either the per-IP rate limit, or the account is locked for 15 minutes after 5 wrong passwords in a row (`"Too many failed sign-in attempts. Try again in N minutes."`).
 
 ## `POST /session/features`
@@ -107,6 +108,17 @@ The first 5 usable windows enroll the user's baseline. After that, each window i
 - `422 Unprocessable Entity` — malformed payload, or key timings that can't come from a person typing.
 
 `plausibility_score` comes from a global model trained on all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
+
+## `POST /admin/accounts/unlock`
+Clears an account's review lock, for example after an invigilator has checked the student's ID. Needs an admin bearer token and the admin PIN.
+
+```json
+{ "user_id": "21CS087", "admin_pin": "..." }
+```
+- `200` — unlocked; the student can sign in again.
+- `403` — wrong admin PIN (audit-logged). `404` — no locked account with that user ID.
+
+`POST /session/override/unlock` also clears the account lock of that session's user.
 
 ## `GET /session/history`
 Retrieves the audit log of all session evaluation histories.

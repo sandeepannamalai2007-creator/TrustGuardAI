@@ -27,6 +27,14 @@ DEESCALATION_THRESHOLD = 2
 TRUST_THRESHOLD = 50
 
 
+def looks_scripted(features: dict) -> bool:
+    """Near-zero timing variance: no person holds every key for the same time."""
+    return has_usable_biometric_signal(features) and (
+        features.get("std_dwell_time_ms", 0.0) < BOT_STD_THRESHOLD
+        or features.get("std_flight_time_ms", 0.0) < BOT_STD_THRESHOLD
+    )
+
+
 def calculate_shannon_entropy(val_list):
     """
     Computes Shannon entropy (in bits) of a list of timing values.
@@ -65,7 +73,7 @@ def calculate_trust_score(
         avg_dwell = features.get("avg_dwell_time_ms", 0.0)
         avg_flight = features.get("avg_flight_time_ms", 0.0)
 
-        if std_dwell < BOT_STD_THRESHOLD or std_flight < BOT_STD_THRESHOLD:
+        if looks_scripted(features):
             logger.warning(f"[SECURITY ALERT] Synthetic bot detected! std_dwell={std_dwell:.2f}ms, std_flight={std_flight:.2f}ms")
             return 0.0
 

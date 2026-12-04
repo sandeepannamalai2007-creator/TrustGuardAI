@@ -1,7 +1,14 @@
 import json
 from datetime import UTC, datetime
 
-from db_models import BehaviorProfile, ExamSession, PhraseTemplate, Student, TrustLog
+from db_models import (
+    BehaviorProfile,
+    ExamSession,
+    PhraseTemplate,
+    Student,
+    TrustLog,
+    _utcnow,
+)
 from sqlalchemy.orm import Session
 
 
@@ -226,6 +233,26 @@ def reset_failed_logins(db: Session, student: Student):
         student.failed_logins = 0
         student.locked_until = None
         db.commit()
+
+
+def lock_for_review(db: Session, user_id: str, reason: str) -> None:
+    """Lock the account itself, so signing in again can't escape a session lock."""
+    student = get_student(db, user_id)
+    if student is not None and student.review_locked_at is None:
+        student.review_locked_at = _utcnow()
+        student.review_lock_reason = reason[:200]
+        db.commit()
+
+
+def clear_review_lock(db: Session, user_id: str) -> bool:
+    """Admin unlock. Returns True if the account was locked."""
+    student = get_student(db, user_id)
+    if student is None or student.review_locked_at is None:
+        return False
+    student.review_locked_at = None
+    student.review_lock_reason = None
+    db.commit()
+    return True
 
 
 def set_student_credentials(db: Session, student: Student, password_hash: str, pin_hash: str):

@@ -31,7 +31,8 @@ To prevent security state flapping on temporary noise or typing pauses, TrustGua
 $$\text{NORMAL} \xrightarrow{\text{3 consecutive scores } < 50} \text{SUSPICIOUS} \xrightarrow{\text{3 consecutive scores } < 50} \text{HIGH\_RISK} \xrightarrow{\text{3 consecutive scores } < 50} \text{LOCKED}$$
 
 - **De-escalation**: Requires **2 consecutive scores $\ge 50$** to step down one risk level.
-- **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$) or manual admin override trigger immediate transition to **`LOCKED`**.
+- **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$) or manual admin override trigger immediate transition to **`LOCKED`**. The bot check also runs during enrollment, so a script can never become a user's baseline.
+- **Locks stick to the account**: reaching `LOCKED` by any route also sets `students.review_locked_at`. Signing in again returns `423` instead of a fresh `NORMAL` session, until an admin clears it with `POST /admin/accounts/unlock` (or unlocks the session). The `423` is returned only after the password is verified, so it doesn't reveal which accounts exist.
 - **Step-Up Invalidation**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`, forcing a fresh PIN verification challenge.
 
 ---

@@ -22,6 +22,7 @@ from trust_engine import (
     global_plausibility,
     has_usable_biometric_signal,
     is_step_up_required,
+    looks_scripted,
     update_security_state,
 )
 
@@ -42,6 +43,14 @@ def _evaluate(db: Session, student, features: dict, profile):
     else:
         explanations = ["Profile enrollment in progress — establishing behavioral baseline."]
     return calculate_trust_score(features, similarity), similarity, explanations
+
+
+def _lock_account(db: Session, session: dict, session_id: str, reason: str, ip: str) -> None:
+    """A locked session also locks the account until an admin reviews it."""
+    crud.lock_for_review(db, session["user_id"], reason)
+    metrics_collector.record_session_lock()
+    record_audit_event(db=db, actor="system", action="session_lock", target=session_id,
+                       result="SUCCESS", details=f"{session['user_id']}: {reason}", ip_address=ip)
 
 
 @router.post("/session/features", response_model=FeatureResponse)
@@ -99,6 +108,21 @@ def receive_features(
     student = crud.get_student(db, session["user_id"])
     profile = crud.get_behavior_profile(db, student.id) if student else None
 
+    # Scripted typing is locked at once - including during enrollment, so a bot
+    # can never become someone's baseline.
+    if looks_scripted(features):
+        session["security_state"] = "LOCKED"
+        save_session(request.session_id, session)
+        _lock_account(db, session, request.session_id, "Scripted typing detected (near-constant key timing)",
+                      client_ip(http_request))
+        return FeatureResponse(
+            status="locked",
+            message="Workstation Locked: typing timing is too regular to come from a person.",
+            trust_score=0.0,
+            security_state="LOCKED",
+            explanations=["Key hold and gap times barely vary, which scripts do and people don't."],
+        )
+
     # Enrollment: the first windows build the personal baseline instead of being scored.
     if student and (profile is None or profile.enrollment_status == "ENROLLING"):
         profile = update_student_profile(
@@ -148,6 +172,9 @@ def receive_features(
 
     step_up = is_step_up_required(session)
     save_session(request.session_id, session)
+    if new_state == "LOCKED" and current_state != "LOCKED":
+        _lock_account(db, session, request.session_id, "Trust stayed below the threshold through every risk level",
+                      client_ip(http_request))
     crud.create_trust_log(
         db=db,
         session_id=session["exam_session_id"],

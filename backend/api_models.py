@@ -141,6 +141,11 @@ class OverrideLockRequest(BaseModel):
     admin_pin: str = Field(..., min_length=1, max_length=10)
 
 
+class AccountUnlockRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=64)
+    admin_pin: str = Field(..., min_length=1, max_length=10)
+
+
 class OverrideUnlockRequest(BaseModel):
     session_id: str
     admin_pin: str = Field(..., min_length=1, max_length=10)

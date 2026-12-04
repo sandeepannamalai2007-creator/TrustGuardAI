@@ -2,7 +2,7 @@
 import logging
 
 import crud
-from api_models import OverrideLockRequest, OverrideUnlockRequest
+from api_models import AccountUnlockRequest, OverrideLockRequest, OverrideUnlockRequest
 from audit_service import record_audit_event, verify_audit_log_chain
 from auth import verify_admin_token
 from config import settings
@@ -74,6 +74,7 @@ def override_lock(
         raise HTTPException(status_code=404, detail="Invalid Session ID")
     session["security_state"] = "LOCKED"
     save_session(payload.session_id, session)
+    crud.lock_for_review(db, session["user_id"], "Locked by an administrator")
 
     record_audit_event(db=db, actor=actor, action="session_lock", target=payload.session_id, result="SUCCESS",
                        details="Session forcibly locked by administrator.", ip_address=ip)
@@ -101,12 +102,32 @@ def override_unlock(
     session.update(security_state="NORMAL", low_trust_count=0, high_trust_count=0,
                    step_up_completed=True, step_up_failures=0)
     save_session(payload.session_id, session)
+    crud.clear_review_lock(db, session["user_id"])
 
     record_audit_event(db=db, actor=actor, action="session_unlock", target=payload.session_id, result="SUCCESS",
                        details="Session emergency unlock granted by administrator.", ip_address=ip)
     metrics_collector.record_admin_override()
     logger.info(f"[ADMIN OVERRIDE] Session {payload.session_id} unlocked by administrator.")
     return {"status": "success", "message": "Workstation lock cleared by administrator.", "security_state": "NORMAL"}
+
+
+@router.post("/admin/accounts/unlock")
+@limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
+def unlock_account(
+    request: Request,
+    payload: AccountUnlockRequest,
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Clear an account's review lock so the student can sign in again (e.g. after an ID check)."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, payload.admin_pin, actor, "account_unlock", payload.user_id, ip, "account unlock attempt")
+    if not crud.clear_review_lock(db, payload.user_id):
+        raise HTTPException(status_code=404, detail="No locked account with that user ID")
+    record_audit_event(db=db, actor=actor, action="account_unlock", target=payload.user_id, result="SUCCESS",
+                       details="Account review lock cleared by administrator.", ip_address=ip)
+    metrics_collector.record_admin_override()
+    return {"status": "success", "message": "Account unlocked. The student can sign in again.", "user_id": payload.user_id}
 
 
 @router.get("/session/export/csv")
