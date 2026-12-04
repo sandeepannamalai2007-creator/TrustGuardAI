@@ -123,6 +123,12 @@ def receive_features(
         save_session(request.session_id, session)
         crud.touch_exam_session(db, session.get("exam_session_id"), state="LOCKED", trust=0.0,
                                 explanations=["Key hold and gap times barely vary: scripted typing."])
+        # Record the 0 so the session's trust history shows the drop (the profile's
+        # feature history ignores scores under 50, so this can't poison the baseline).
+        crud.create_trust_log(db=db, session_id=session["exam_session_id"], trust_score=0.0, decision_score=0.0,
+                              avg_dwell=features["avg_dwell_time_ms"], avg_flight=features["avg_flight_time_ms"],
+                              typing_speed=features["typing_speed_cps"],
+                              avg_mouse_velocity=request.avg_mouse_velocity_px_s)
         _lock_account(db, session, request.session_id, "Scripted typing detected (near-constant key timing)",
                       client_ip(http_request))
         return FeatureResponse(
