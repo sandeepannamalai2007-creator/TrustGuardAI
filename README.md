@@ -123,7 +123,8 @@ TrustGuardAI/
 │   ├── benchmark.py          # reproducible CMU benchmark -> evaluation_results/
 │   ├── predictor.py          # global plausibility model (monitoring only)
 │   └── data/                 # CMU DSL-StrongPassword dataset
-├── frontend/                 # dashboard (index.html, script.js, modules/)
+├── frontend/                 # student app: sign-in, typing, step-up (index.html, script.js, modules/)
+├── web/                      # proctor console: React + TypeScript, Vite, Tailwind, Recharts (served at /console)
 ├── tests/                    # backend/ and ml/ test suites
 ├── alembic/                  # database migrations
 ├── docs/                     # design decisions, ML evaluation, API, privacy, media
@@ -154,11 +155,24 @@ Open **http://127.0.0.1:8000/**: the API serves the dashboard itself. Then:
 3. Let someone else type, or use the **Erratic Attacker** / **Script Bot** simulator, and watch the trust score and state react.
 4. When the step-up dialog appears, type your phrase (or enter your PIN) to restore the session.
 
+**Proctor console** (React, in `web/`). Build it once and the API serves it at **http://127.0.0.1:8000/console/**. Sign in with the admin PIN (`1234` in development):
+
+```bash
+cd web
+npm install
+npm run build        # or `npm run dev` for live reload on :5173, proxying the API on :8000
+```
+
+![Proctor console overview with live data](docs/media/console-overview.png)
+
+The console is being built screen by screen from the approved designs. The Overview is live; Sessions, Threats, Behavior, Audit log and Settings come next. Until then, the student app at `/app/` still has the original dashboard.
+
 **Tests, lint and benchmark:**
 
 ```bash
 python -m pytest --cov=backend --cov=ml     # Python tests + coverage
-node --test frontend/test_modules.test.js   # frontend tests
+node --test frontend/test_modules.test.js   # student app tests
+(cd web && npm test && npm run typecheck)   # console tests
 ruff check backend/ ml/ alembic/ tests/ --ignore E501,E402
 python ml/benchmark.py                      # regenerates the results above
 ```

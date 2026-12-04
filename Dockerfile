@@ -21,6 +21,18 @@ RUN pip install --no-cache-dir --prefix=/install -r /build/requirements.txt
 
 
 # -----------------------------------------------------------------------------
+# Stage 1b: Proctor console (React) - only the built static files reach the image
+# -----------------------------------------------------------------------------
+FROM node:22-slim AS console
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json /web/
+RUN npm ci --no-audit --no-fund
+COPY web /web
+RUN npm run build
+
+
+# -----------------------------------------------------------------------------
 # Stage 2: Final Lean Production Runtime Stage
 # -----------------------------------------------------------------------------
 FROM python:3.11-slim AS runtime
@@ -56,6 +68,7 @@ RUN chown -R trustguard:trustguard /app
 COPY --chown=trustguard:trustguard backend /app/backend
 COPY --chown=trustguard:trustguard ml /app/ml
 COPY --chown=trustguard:trustguard frontend /app/frontend
+COPY --from=console --chown=trustguard:trustguard /web/dist /app/web/dist
 COPY --chown=trustguard:trustguard alembic /app/alembic
 COPY --chown=trustguard:trustguard alembic.ini /app/alembic.ini
 COPY --chown=trustguard:trustguard docker-entrypoint.sh /app/docker-entrypoint.sh

@@ -39,3 +39,7 @@ node_modules
 # Keep the global plausibility model artifacts
 !ml/calibration.json
 !ml/model_metadata.json
+
+# Proctor console: built inside the image
+web/node_modules
+web/dist
