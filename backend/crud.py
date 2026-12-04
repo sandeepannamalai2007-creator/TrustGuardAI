@@ -182,14 +182,39 @@ def update_behavior_profile(
 
 
 
-def create_exam_session(db: Session, student_id: int):
-    session = ExamSession(student_id=student_id)
+def create_exam_session(db: Session, student_id: int, session_uuid: str | None = None,
+                        user_agent: str | None = None):
+    session = ExamSession(student_id=student_id, session_uuid=session_uuid,
+                          user_agent=(user_agent or "")[:200] or None, last_seen_at=_utcnow())
 
     db.add(session)
     db.commit()
     db.refresh(session)
 
     return session
+
+
+def touch_exam_session(db: Session, exam_session_id: int | None, *, state: str | None = None,
+                       trust: float | None = None, low_windows: int | None = None,
+                       explanations: list[str] | None = None, ended: bool = False) -> None:
+    """Keep the dashboard's view of a live session current."""
+    if exam_session_id is None:
+        return
+    row = db.get(ExamSession, exam_session_id)
+    if row is None:
+        return
+    row.last_seen_at = _utcnow()
+    if state is not None:
+        row.security_state = state
+    if trust is not None:
+        row.last_trust_score = float(trust)
+    if low_windows is not None:
+        row.low_windows = int(low_windows)
+    if explanations is not None:
+        row.last_explanations = json.dumps(explanations[:5])
+    if ended and row.end_time is None:
+        row.end_time = _utcnow()
+    db.commit()
 
 
 def create_trust_log(

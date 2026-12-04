@@ -5,6 +5,7 @@ The endpoints live in routers/:
   monitoring    continuous verification (/session/features)
   verification  step-up re-authentication and the typing signature
   admin         trust-log history, force lock/unlock, CSV export, audit, retention
+  dashboard     read-only proctor dashboard: overview, sessions, threats, audit, students
   health        /live, /ready, /health, /metrics
 """
 import logging
@@ -31,7 +32,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from metrics import MetricsMiddleware
 from rate_limit import limiter
-from routers import accounts, admin, health, monitoring, verification
+from routers import accounts, admin, dashboard, health, monitoring, verification
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -145,7 +146,8 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-for _router in (health.router, accounts.router, monitoring.router, verification.router, admin.router):
+for _router in (health.router, accounts.router, monitoring.router, verification.router, admin.router,
+                dashboard.router):
     app.include_router(_router)
 
 

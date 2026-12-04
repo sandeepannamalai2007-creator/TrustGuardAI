@@ -12,7 +12,7 @@
 //   modules/secops.js   — SecOps dashboard, step-up, lock/unlock
 // ============================================================
 
-import { apiStartSession, apiSendFeatures } from "./modules/api.js";
+import { apiStartSession, apiSendFeatures, apiEndSession } from "./modules/api.js";
 import {
     dwellTimes, dwellTimestamps, flightTimes, flightTimestamps,
     mouseVelocities, mouseVelocityTimestamps,
@@ -325,6 +325,8 @@ if (endBtn) {
     endBtn.addEventListener("click", () => {
         if (uploadInterval) { clearInterval(uploadInterval); uploadInterval = null; }
         if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
+        // Tell the server, so the proctor dashboard stops showing this session as active.
+        if (sessionId) apiEndSession(sessionId, accessToken).catch(() => {});
         sessionId = null;
         phraseEnrollment.refresh();
         if (startBtn) startBtn.disabled = false;

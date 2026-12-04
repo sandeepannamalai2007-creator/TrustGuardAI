@@ -105,7 +105,8 @@ TrustGuardAI/
 │   ├── main.py               # app setup: middleware, security headers, router wiring
 │   ├── routers/
 │   │   ├── accounts.py       # register, sign-in (/session/start), admin login
-│   │   ├── monitoring.py     # continuous verification (/session/features)
+│   │   ├── monitoring.py     # continuous verification (/session/features), sign-out
+│   │   ├── dashboard.py      # read-only proctor dashboard API (/admin/overview, sessions, threats, audit, students)
 │   │   ├── verification.py   # step-up and the typing signature
 │   │   ├── admin.py          # history, force lock/unlock, CSV export, audit, retention
 │   │   └── health.py         # /live, /ready, /metrics

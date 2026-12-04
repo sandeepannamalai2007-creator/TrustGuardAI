@@ -6,7 +6,7 @@ import logging
 
 import crud
 import timing_window
-from api_models import FeatureResponse, TimingWindowRequest
+from api_models import FeatureResponse, SessionEndRequest, TimingWindowRequest
 from audit_service import record_audit_event
 from auth import verify_session_token
 from database import get_db
@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from metrics import metrics_collector
 from profile_matcher import compare_with_profile, compute_adaptive_threshold
 from profile_service import ENROLLMENT_WINDOWS, update_student_profile
-from session_manager import save_session
+from session_manager import delete_session, save_session
 from sqlalchemy.orm import Session
 from trust_engine import (
     calculate_trust_score,
@@ -96,6 +96,7 @@ def receive_features(
     # rather than re-scoring the same buffered keys again.
     if features["new_keys"] == 0 or not has_usable_biometric_signal(features):
         save_session(request.session_id, session)
+        crud.touch_exam_session(db, session.get("exam_session_id"))
         return FeatureResponse(
             status="insufficient_data",
             message="INSUFFICIENT_SIGNAL: No usable biometric timing collected during window. Security state preserved.",
@@ -113,6 +114,8 @@ def receive_features(
     if looks_scripted(features):
         session["security_state"] = "LOCKED"
         save_session(request.session_id, session)
+        crud.touch_exam_session(db, session.get("exam_session_id"), state="LOCKED", trust=0.0,
+                                explanations=["Key hold and gap times barely vary: scripted typing."])
         _lock_account(db, session, request.session_id, "Scripted typing detected (near-constant key timing)",
                       client_ip(http_request))
         return FeatureResponse(
@@ -138,6 +141,8 @@ def receive_features(
         if profile is None or profile.enrollment_status == "ENROLLING":
             count = profile.enrollment_count if profile else 1
             save_session(request.session_id, session)
+            crud.touch_exam_session(db, session.get("exam_session_id"),
+                                    explanations=[f"Enrolling: {count} of {ENROLLMENT_WINDOWS} baseline windows."])
             return FeatureResponse(
                 status="enrolling",
                 message=f"Enrollment in progress (Sample {count}/{ENROLLMENT_WINDOWS}). Establishing behavioral baseline.",
@@ -172,6 +177,8 @@ def receive_features(
 
     step_up = is_step_up_required(session)
     save_session(request.session_id, session)
+    crud.touch_exam_session(db, session.get("exam_session_id"), state=new_state, trust=trust_score,
+                            low_windows=session.get("low_trust_count", 0), explanations=explanations)
     if new_state == "LOCKED" and current_state != "LOCKED":
         _lock_account(db, session, request.session_id, "Trust stayed below the threshold through every risk level",
                       client_ip(http_request))
@@ -203,3 +210,19 @@ def receive_features(
         plausibility_score=global_plausibility(features),
         next_nonce=next_nonce,
     )
+
+
+@router.post("/session/end")
+def end_session(
+    request: SessionEndRequest,
+    http_request: Request,
+    db: Session = Depends(get_db),
+    token_payload: dict = Depends(verify_session_token),
+):
+    """Sign out of a monitored session (the dashboard then stops counting it as active)."""
+    session = get_owned_session(request.session_id, token_payload)
+    crud.touch_exam_session(db, session.get("exam_session_id"), ended=True)
+    delete_session(request.session_id)
+    record_audit_event(db=db, actor=session["user_id"], action="session_end", target=request.session_id,
+                       result="SUCCESS", details="Signed out.", ip_address=client_ip(http_request))
+    return {"status": "ended"}
