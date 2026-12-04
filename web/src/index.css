@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+/* Tokens from the approved design system (Design canvas: "Design system"). */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-ground: #0e1117;
+  --color-surface: #151922;
+  --color-raised: #1b2030;
+  --color-inset: #10141c;
+  --color-line: #252b38;
+  --color-line-strong: #313849;
+  --color-hairline: #1f2430;
+
+  --color-fg: #e7eaf0;
+  --color-fg-muted: #a3acbb;
+  --color-fg-subtle: #7d8797;
+
+  --color-signal: #6e9bff;      /* actions */
+  --color-signal-soft: #172036;
+  --color-live: #3fd0e0;        /* live typing data */
+
+  --color-normal: #43d18a;
+  --color-normal-fg: #8be3b5;
+  --color-normal-bg: #10241a;
+  --color-suspicious: #f2b33d;
+  --color-suspicious-fg: #f2c66b;
+  --color-suspicious-bg: #251e0e;
+  --color-high: #ff8a4c;
+  --color-high-fg: #ffb08a;
+  --color-high-bg: #2a1a12;
+  --color-locked: #ff6b6b;
+  --color-locked-fg: #ff9b9b;
+  --color-locked-bg: #2a1416;
+
+  --radius-badge: 6px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-dialog: 16px;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply bg-ground text-fg font-sans text-sm antialiased;
+    font-feature-settings: "tnum" 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

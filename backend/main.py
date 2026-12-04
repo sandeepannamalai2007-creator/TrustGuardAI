@@ -28,7 +28,7 @@ from config import settings, validate_production_config
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from metrics import MetricsMiddleware
 from rate_limit import limiter
@@ -40,6 +40,8 @@ logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 1024 * 1024  # 1 MB
 FRONTEND_DIR = os.path.join(_ROOT, "frontend")
+# Proctor console (React, web/): `npm run build` writes web/dist; the Docker image builds it.
+CONSOLE_DIR = os.environ.get("TRUSTGUARD_CONSOLE_DIR", os.path.join(_ROOT, "web", "dist"))
 
 # The API answers JSON only, so it gets the strictest policy. The dashboard pages
 # need the Google Fonts stylesheet and inline style attributes.
@@ -135,7 +137,7 @@ app.add_middleware(
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     response: Response = await call_next(request)
-    is_ui = request.url.path == "/" or request.url.path.startswith("/app")
+    is_ui = request.url.path == "/" or request.url.path.startswith(("/app", "/console"))
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -161,3 +163,15 @@ def serve_root():
 
 if os.path.exists(FRONTEND_DIR):
     app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+
+if os.path.exists(os.path.join(CONSOLE_DIR, "index.html")):
+    app.mount("/console/assets", StaticFiles(directory=os.path.join(CONSOLE_DIR, "assets")), name="console-assets")
+
+    @app.get("/console", include_in_schema=False)
+    @app.get("/console/{path:path}", include_in_schema=False)
+    def serve_console(path: str = ""):
+        """Single-page app: real files as-is, every other path gets index.html (client-side routes)."""
+        candidate = os.path.realpath(os.path.join(CONSOLE_DIR, path))
+        if path and candidate.startswith(os.path.realpath(CONSOLE_DIR) + os.sep) and os.path.isfile(candidate):
+            return FileResponse(candidate)
+        return FileResponse(os.path.join(CONSOLE_DIR, "index.html"), headers={"Cache-Control": "no-cache"})

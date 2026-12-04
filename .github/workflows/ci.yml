@@ -40,6 +40,21 @@ jobs:
       run: |
         node --test frontend/test_modules.test.js
 
+    - name: Set up Node for the proctor console
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        cache-dependency-path: web/package-lock.json
+
+    - name: Console - install, typecheck, test, build
+      working-directory: web
+      run: |
+        npm ci
+        npm run typecheck
+        npm test
+        npm run build
+
     - name: Run Pytest Suite with Coverage
       env:
         TRUSTGUARD_JWT_SECRET: "ci-test-jwt-secret-key-123456789012345"
@@ -67,6 +82,11 @@ jobs:
       run: |
         python -m pip install --upgrade pip pip-audit
         pip-audit -r requirements.txt
+
+    - name: Console dependency audit (npm audit, runtime deps)
+      working-directory: web
+      run: |
+        npm audit --omit=dev --audit-level=high
 
     - name: Automated Secret Scanning (Gitleaks)
       uses: gitleaks/gitleaks-action@v2
@@ -145,6 +165,12 @@ jobs:
           docker compose logs
           exit 1
         fi
+
+    - name: Proctor console is served (including client-side routes)
+      run: |
+        curl -s -f http://localhost:8000/console/ | grep -q '<div id="root">'
+        curl -s -f http://localhost:8000/console/threats | grep -q '<div id="root">'
+        echo "PASS: /console serves the React app"
 
     - name: Teardown Compose Environment
       if: always()
