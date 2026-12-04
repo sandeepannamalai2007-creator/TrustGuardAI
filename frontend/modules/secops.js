@@ -247,7 +247,7 @@ export function lockWorkstation(uploadInterval, botInterval, resetSession, start
     const simRandBtn = document.getElementById("simRandBtn");
 
     if (typingArea) { typingArea.value = ""; typingArea.disabled = true; typingArea.placeholder = "🔴 WORKSTATION LOCKED - Biometrics Policy Violated"; }
-    // Whoever is at the keyboard must re-enter the password to get a new session.
+    // The account is locked server-side; clear the password so nothing is left filled in.
     const passwordInput = document.getElementById("passwordInput");
     if (passwordInput) passwordInput.value = "";
     if (simStopBtn) simStopBtn.disabled = true;
@@ -269,8 +269,8 @@ export function lockWorkstation(uploadInterval, botInterval, resetSession, start
             <div style="padding:50px;border:2px solid #ff0055;border-radius:16px;background:rgba(255,0,85,0.04);box-shadow:0 0 40px rgba(255,0,85,0.2);max-width:540px;animation:lockGlow 2s infinite alternate;">
                 <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="#ff0055" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:25px;filter:drop-shadow(0 0 8px rgba(255,0,85,0.6));"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                 <h1 style="color:#ff0055;margin-bottom:15px;font-size:2.2rem;font-weight:800;letter-spacing:2px;text-transform:uppercase;">🔒 WORKSTATION LOCKED</h1>
-                <p style="color:#cbd5e1;margin-bottom:35px;line-height:1.6;font-size:1.1rem;max-width:440px;margin-left:auto;margin-right:auto;">Continuous identity authentication has suspended this terminal session due to consecutive keystroke anomalies or script bot spoofing signals.</p>
-                <button id="lockResetBtn" style="padding:14px 35px;font-size:1.05rem;font-weight:700;color:#ffffff;background:#ff0055;border:none;border-radius:8px;cursor:pointer;text-transform:uppercase;letter-spacing:1.5px;transition:all 0.3s;box-shadow:0 0 15px rgba(255,0,85,0.3);">Sign in again</button>
+                <p style="color:#cbd5e1;margin-bottom:35px;line-height:1.6;font-size:1.1rem;max-width:440px;margin-left:auto;margin-right:auto;">Typing on this session stopped matching the enrolled student, or looked scripted. The account is now locked until an invigilator or administrator reviews it; signing in again will not work before then.</p>
+                <button id="lockResetBtn" style="padding:14px 35px;font-size:1.05rem;font-weight:700;color:#ffffff;background:#ff0055;border:none;border-radius:8px;cursor:pointer;text-transform:uppercase;letter-spacing:1.5px;transition:all 0.3s;box-shadow:0 0 15px rgba(255,0,85,0.3);">Back to sign-in</button>
             </div>
             <style>@keyframes lockGlow{from{box-shadow:0 0 20px rgba(255,0,85,0.15);transform:scale(0.98);}to{box-shadow:0 0 45px rgba(255,0,85,0.35);transform:scale(1);}}</style>
         `;

@@ -104,6 +104,14 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         raise HTTPException(status_code=401, detail="Invalid user ID or password")
 
     crud.reset_failed_logins(db, student)
+    if student.review_locked_at is not None:
+        record_audit_event(db=db, actor=payload.user_id, action="login", target="session_start",
+                           result="FAILURE", details="Sign-in refused: account locked for review.", ip_address=ip)
+        raise HTTPException(
+            status_code=423,
+            detail="Your account is locked for review after a security check failed. "
+                   "Ask an invigilator or administrator to unlock it.",
+        )
     session = create_session(payload.user_id, payload.demo_mode)
     # DB-backed exam session so trust logs can be tied back to this session.
     exam_session = crud.create_exam_session(db, student.id)

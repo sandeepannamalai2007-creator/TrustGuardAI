@@ -74,6 +74,7 @@ def verify_step_up(
         session["step_up_failures"] = failures
         if failures >= MAX_STEP_UP_FAILURES:
             session["security_state"] = "LOCKED"
+            crud.lock_for_review(db, session["user_id"], f"{failures} failed step-up attempts")
             details += f" Locked after {failures} failed step-up attempts."
             http_detail = "Too many failed step-up attempts. Workstation locked; an administrator must unlock it."
             status_code = 423

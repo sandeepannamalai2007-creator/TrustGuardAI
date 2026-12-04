@@ -24,6 +24,9 @@ class Student(Base):
     # Per-account brute-force protection (routers/accounts.py)
     failed_logins = Column(Integer, nullable=False, default=0, server_default="0")
     locked_until = Column(DateTime, nullable=True)
+    # Set when a monitored session is LOCKED; blocks sign-in until an admin reviews it.
+    review_locked_at = Column(DateTime, nullable=True)
+    review_lock_reason = Column(String, nullable=True)
 
     profiles = relationship("BehaviorProfile", back_populates="student")
     sessions = relationship("ExamSession", back_populates="student")
