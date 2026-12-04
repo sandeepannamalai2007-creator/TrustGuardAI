@@ -15,7 +15,10 @@ import policy
 import session_manager
 from api_models import (
     AuditPage,
+    BehaviorResponse,
+    BehaviorWindow,
     DashboardEvent,
+    FeatureBaseline,
     OverviewResponse,
     PolicyResponse,
     SessionDetail,
@@ -39,6 +42,8 @@ from db_models import (
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
+
+from ml.features import WINDOW_FEATURES
 
 router = APIRouter(prefix="/admin", tags=["dashboard"], dependencies=[Depends(verify_admin_token)])
 
@@ -72,7 +77,7 @@ def describe_device(user_agent: str | None) -> str | None:
 
 def _event(log: AuditLog) -> DashboardEvent:
     return DashboardEvent(id=log.id, timestamp=log.timestamp, actor=log.actor, action=log.action,
-                          target=log.target, result=log.result, details=log.details)
+                          target=log.target, result=log.result, details=log.details, event_hash=log.event_hash)
 
 
 def _enrolling_ids(db: Session, student_ids: set[int]) -> set[int]:
@@ -205,6 +210,45 @@ def session_detail(session_id: str, db: Session = Depends(get_db)):
         events=[_event(e) for e in events],
         account_locked=bool(student and student.review_locked_at),
         account_lock_reason=student.review_lock_reason if student else None,
+    )
+
+
+# Features stored per window in trust_logs, and their index in the 7D baseline vectors.
+_STORED = {"avg_dwell_time_ms": "avg_dwell", "avg_flight_time_ms": "avg_flight", "typing_speed_cps": "typing_speed"}
+
+
+@router.get("/sessions/{session_id}/behavior", response_model=BehaviorResponse)
+def session_behavior(session_id: str, db: Session = Depends(get_db)):
+    """One session's per-window typing features next to the student's enrolled baseline.
+
+    Raw key timings are never stored, so this covers the three features kept per window
+    (hold time, gap, speed) plus mouse speed, which is context only and never scored.
+    """
+    row = db.query(ExamSession).filter(ExamSession.session_uuid == session_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    student = db.get(Student, row.student_id)
+    profile = db.query(BehaviorProfile).filter(BehaviorProfile.student_id == row.student_id).first()
+    complete = profile is not None and profile.enrollment_status != "ENROLLING"
+    vectors = json.loads(profile.baseline_vectors) if complete and profile.baseline_vectors else []
+
+    baseline = {}
+    for name in _STORED:
+        values = [v[WINDOW_FEATURES.index(name)] for v in vectors if len(v) == len(WINDOW_FEATURES)]
+        if values:
+            mean = sum(values) / len(values)
+            spread = (sum((x - mean) ** 2 for x in values) / max(len(values) - 1, 1)) ** 0.5
+            baseline[name] = FeatureBaseline(mean=round(mean, 2), spread=round(spread, 2))
+
+    logs = (db.query(TrustLog).filter(TrustLog.session_id == row.id)
+            .order_by(TrustLog.timestamp.desc()).limit(500).all())
+    windows = [BehaviorWindow(timestamp=t.timestamp, trust_score=t.trust_score, avg_dwell_time_ms=t.avg_dwell,
+                              avg_flight_time_ms=t.avg_flight, typing_speed_cps=t.typing_speed,
+                              mouse_velocity_px_s=t.avg_mouse_velocity) for t in reversed(logs)]
+    return BehaviorResponse(
+        session_id=session_id, user_id=student.student_id, name=student.name,
+        enrollment_status="COMPLETE" if complete else "ENROLLING",
+        baseline_windows=len(vectors), baseline=baseline, windows=windows,
     )
 
 

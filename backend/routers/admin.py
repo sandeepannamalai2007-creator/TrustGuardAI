@@ -1,4 +1,6 @@
 """Administrator endpoints: trust-log history, force lock/unlock, CSV export, audit and retention."""
+import csv
+import io
 import logging
 
 import crud
@@ -14,6 +16,7 @@ from audit_service import record_audit_event, verify_audit_log_chain
 from auth import verify_admin_token
 from config import settings
 from database import get_db
+from db_models import AuditLog
 from deps import admin_pin_ok, client_ip
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from metrics import metrics_collector
@@ -21,6 +24,7 @@ from rate_limit import limiter
 from retention import enforce_data_retention_policy
 from routers.dashboard import policy_response
 from session_manager import get_session, save_session
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -192,6 +196,47 @@ def export_csv_report(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="trustguard_audit_report.csv"'},
     )
+
+
+def _csv_cell(value) -> str:
+    """Neutralise spreadsheet formulas: a cell starting with = + - @ is shown as text."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+@router.get("/admin/audit/export")
+@limiter.limit(settings.RATE_LIMIT_EXPORT)
+def export_audit_log(
+    request: Request,
+    action: str | None = None,
+    q: str | None = None,
+    x_admin_pin: str = Header(None),
+    db: Session = Depends(get_db),
+    admin_token: dict = Depends(verify_admin_token),
+):
+    """Audit entries (newest first, up to 10,000) as CSV, with each entry's chain hash."""
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, x_admin_pin, actor, "export_generated", "audit_log.csv", ip, "audit log export")
+    query = db.query(AuditLog)
+    if action:
+        query = query.filter(AuditLog.action == action)
+    if q:
+        like = f"%{q[:64]}%"
+        query = query.filter(or_(AuditLog.actor.ilike(like), AuditLog.target.ilike(like), AuditLog.details.ilike(like)))
+    rows = query.order_by(AuditLog.id.desc()).limit(10_000).all()
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["id", "timestamp_utc", "actor", "action", "target", "result", "details", "ip_address",
+                     "previous_hash", "event_hash"])
+    for r in rows:
+        writer.writerow([r.id, r.timestamp.isoformat() if r.timestamp else ""] + [
+            _csv_cell(v) for v in (r.actor, r.action, r.target, r.result, r.details, r.ip_address)
+        ] + [r.previous_hash, r.event_hash])
+    record_audit_event(db=db, actor=actor, action="export_generated", target="audit_log.csv", result="SUCCESS",
+                       details=f"Exported {len(rows)} audit entries.", ip_address=ip)
+    return Response(content=out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="trustguard_audit_log.csv"'})
 
 
 @router.get("/admin/audit/verify")

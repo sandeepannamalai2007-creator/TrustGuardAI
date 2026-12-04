@@ -120,8 +120,10 @@ All need an admin bearer token from `POST /admin/login`; a student token gets `4
 | `GET /admin/overview?window_minutes=60` | Active sessions, count per state, sessions needing review, locked accounts, average trust, step-ups passed/failed, a 12-bucket trust trend (average and lowest), the 8 newest audit events. `window_minutes` is 60, 1440 or 10080. |
 | `GET /admin/sessions?state=&q=&active_only=true&limit=100` | One row per session: user, device (from the browser's user agent), duration, last trust score, state, whether still enrolling, low-trust windows in a row, latest explanations. |
 | `GET /admin/sessions/{session_id}` | The same, plus up to 500 trust-history points, the session's audit events, and the account lock status and reason. |
+| `GET /admin/sessions/{session_id}/behavior` | Per scored window: trust, average hold time, average gap, typing speed and mouse speed, plus the student's baseline mean and spread for the three typing features (from the enrolled windows). Raw key timings are never stored, so only these per-window features are available. |
 | `GET /admin/threats?hours=24` | Sessions not in `NORMAL`, most severe first (`LOCKED` critical, `HIGH_RISK` high, `SUSPICIOUS` medium), with the verifier's reasons. |
 | `GET /admin/audit?action=&q=&before_id=&limit=50` | Audit entries newest first; page with `next_before_id`. |
+| `GET /admin/audit/export?action=&q=` | CSV of up to 10,000 audit entries with each entry's hash. Needs the `X-Admin-PIN` header; cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run them as formulas. The export is itself audit-logged. |
 | `GET /admin/students?q=` | Accounts with enrollment status (`NOT_STARTED`, `ENROLLING`, `COMPLETE`), baseline windows, signature samples, account lock and last session time. |
 
 ## Security policy

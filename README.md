@@ -169,7 +169,19 @@ npm run build        # or `npm run dev` for live reload on :5173, proxying the A
 |---|---|
 | ![Sessions with live trust and a selected session](docs/media/console-sessions.png) | ![Threats with reasons, trust history and actions](docs/media/console-threats.png) |
 
-The console is being built screen by screen from the approved designs. **Overview, Sessions and Threats** are live: proctors see every session's trust, read why a session was flagged in plain language, and lock or unlock with the admin PIN. Behavior, Audit log and Settings come next; until then, the student app at `/app/` still has the original dashboard.
+| Behavior | Audit log |
+|---|---|
+| ![One student's typing against their enrolled baseline](docs/media/console-behavior.png) | ![Audit log with the hash-chain check](docs/media/console-audit.png) |
+
+All six screens from the approved designs are live:
+- **Overview:** live counts, trust trend, recent events
+- **Sessions:** every student's trust, the reasons, lock and unlock
+- **Threats:** flagged sessions, most severe first, with a next step
+- **Behavior:** one student's hold time, gaps and speed against their own baseline, window by window
+- **Audit log:** the hash-chain check, search, and a CSV export
+- **Settings:** the editable security policy, users and account unlocks
+
+Every action that changes something asks for the admin PIN and is written to the audit log. Features that aren't built (device records, authenticator-app codes) are marked *Planned*, not faked.
 
 **Tests, lint and benchmark:**
 

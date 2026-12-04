@@ -156,6 +156,7 @@ class DashboardEvent(BaseModel):
     target: str
     result: str
     details: str | None = None
+    event_hash: str | None = None
 
 
 class SessionSummary(BaseModel):
@@ -210,6 +211,31 @@ class OverviewResponse(BaseModel):
     recent_events: list[DashboardEvent]
     audit_entries: int
     session_store: str
+
+
+class FeatureBaseline(BaseModel):
+    mean: float
+    spread: float  # standard deviation across the enrolled windows
+
+
+class BehaviorWindow(BaseModel):
+    timestamp: datetime
+    trust_score: float | None
+    avg_dwell_time_ms: float | None
+    avg_flight_time_ms: float | None
+    typing_speed_cps: float | None
+    mouse_velocity_px_s: float | None
+
+
+class BehaviorResponse(BaseModel):
+    session_id: str
+    user_id: str
+    name: str
+    enrollment_status: str
+    baseline_windows: int
+    # Only the features stored per window (trust_logs) are compared here.
+    baseline: dict[str, FeatureBaseline]
+    windows: list[BehaviorWindow]
 
 
 class Threat(BaseModel):
