@@ -123,4 +123,5 @@ def verify_audit_log_chain(db: Session) -> dict:
 
         expected_previous_hash = record.event_hash
 
-    return {"valid": True, "total_records": len(records), "status": "VERIFIED_INTACT"}
+    return {"valid": True, "total_records": len(records), "status": "VERIFIED_INTACT",
+            "latest_hash": expected_previous_hash}

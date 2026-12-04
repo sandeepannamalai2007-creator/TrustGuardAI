@@ -135,3 +135,49 @@ def test_students_show_enrollment_and_locks(client, admin):
     assert rows["halfway"]["enrollment_status"] == "ENROLLING"
     assert rows["halfway"]["baseline_windows"] == 1
     assert rows["halfway"]["account_locked"] is False
+
+
+def test_behavior_compares_windows_with_the_baseline(client, admin):
+    t = _enrolled(client, "behaver")
+    for _ in range(3):
+        t.send(dwell=180, flight=300)
+    b = client.get(f"/admin/sessions/{t.sid}/behavior", headers=admin).json()
+    assert b["enrollment_status"] == "COMPLETE" and b["baseline_windows"] == 5
+    assert set(b["baseline"]) == {"avg_dwell_time_ms", "avg_flight_time_ms", "typing_speed_cps"}
+    assert 80 < b["baseline"]["avg_dwell_time_ms"]["mean"] < 130
+    assert b["baseline"]["avg_dwell_time_ms"]["spread"] > 0
+    assert len(b["windows"]) >= 4
+    assert b["windows"][-1]["avg_dwell_time_ms"] > b["baseline"]["avg_dwell_time_ms"]["mean"]
+    assert client.get("/admin/sessions/nope/behavior", headers=admin).status_code == 404
+
+
+def test_behavior_before_enrollment_has_no_baseline(client, admin):
+    t = _typist(client, "newcomer")
+    t.send()
+    b = client.get(f"/admin/sessions/{t.sid}/behavior", headers=admin).json()
+    assert b["enrollment_status"] == "ENROLLING" and b["baseline"] == {} and b["windows"] == []
+
+
+def test_audit_export_needs_pin_and_neutralises_formulas(client, admin):
+    import csv
+    import io
+
+    start_session(client, json={"user_id": "=HYPERLINK(\"evil\")"})
+    assert client.get("/admin/audit/export", headers=admin).status_code == 403
+    r = client.get("/admin/audit/export", headers={**admin, "X-Admin-PIN": settings.ADMIN_PIN})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.reader(io.StringIO(r.text)))
+    assert rows[0][:4] == ["id", "timestamp_utc", "actor", "action"]
+    actors = [row[2] for row in rows[1:]]
+    assert "'=HYPERLINK(\"evil\")" in actors and "=HYPERLINK(\"evil\")" not in actors
+    assert all(len(row[-1]) == 64 for row in rows[1:])
+    only = client.get("/admin/audit/export", params={"action": "register"},
+                      headers={**admin, "X-Admin-PIN": settings.ADMIN_PIN}).text
+    assert all(row[3] == "register" for row in list(csv.reader(io.StringIO(only)))[1:])
+
+
+def test_audit_verify_reports_the_latest_hash(client, admin):
+    start_session(client, json={"user_id": "chained"})
+    v = client.get("/admin/audit/verify", headers=admin).json()
+    assert v["valid"] is True and len(v["latest_hash"]) == 64
+    assert client.get("/admin/audit", headers=admin).json()["items"][0]["event_hash"] == v["latest_hash"]

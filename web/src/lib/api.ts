@@ -13,6 +13,7 @@ export interface DashboardEvent {
   target: string;
   result: string;
   details: string | null;
+  event_hash?: string | null;
 }
 
 export interface TrendBucket {
@@ -73,12 +74,61 @@ export interface Threat {
   reasons: string[];
 }
 
-export interface Policy {
+export interface PolicyValues {
   accept_threshold: number;
   adaptive_threshold: boolean;
   escalation_windows: number;
   deescalation_windows: number;
   max_step_up_failures: number;
+  max_failed_logins: number;
+  login_lockout_minutes: number;
+  session_timeout_minutes: number;
+  enrollment_retention_days: number;
+  trust_log_retention_days: number;
+}
+
+export interface Policy extends PolicyValues {
+  updated_by: string | null;
+  updated_at: string | null;
+  limits: Record<string, [number, number]>;
+}
+
+export type BehaviorFeature = "avg_dwell_time_ms" | "avg_flight_time_ms" | "typing_speed_cps";
+
+export interface Behavior {
+  session_id: string;
+  user_id: string;
+  name: string;
+  enrollment_status: "COMPLETE" | "ENROLLING";
+  baseline_windows: number;
+  baseline: Partial<Record<BehaviorFeature, { mean: number; spread: number }>>;
+  windows: ({ timestamp: string; trust_score: number | null; mouse_velocity_px_s: number | null } & Record<BehaviorFeature, number | null>)[];
+}
+
+export interface AuditPage {
+  items: DashboardEvent[];
+  next_before_id: number | null;
+}
+
+export interface ChainCheck {
+  valid: boolean;
+  status: string;
+  total_records: number;
+  latest_hash?: string;
+  record_id?: number;
+  reason?: string;
+}
+
+export interface Student {
+  user_id: string;
+  name: string;
+  has_password: boolean;
+  enrollment_status: "NOT_STARTED" | "ENROLLING" | "COMPLETE";
+  baseline_windows: number;
+  signature_samples: number;
+  account_locked: boolean;
+  account_lock_reason: string | null;
+  last_session_at: string | null;
 }
 
 export class ApiError extends Error {
@@ -104,7 +154,7 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal, as: "json" | "blob" = "json"): Promise<T> {
   const token = tokenStore.get();
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
@@ -133,7 +183,7 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
     }
     throw new ApiError(response.status, detail);
   }
-  return (await response.json()) as T;
+  return (as === "blob" ? await response.blob() : await response.json()) as T;
 }
 
 export const api = {
@@ -151,6 +201,18 @@ export const api = {
   threats: (hours: number, signal?: AbortSignal) => request<Threat[]>(`/admin/threats?hours=${hours}`, {}, signal),
   policy: (signal?: AbortSignal) => request<Policy>("/admin/policy", {}, signal),
 
+  behavior: (sessionId: string, signal?: AbortSignal) =>
+    request<Behavior>(`/admin/sessions/${encodeURIComponent(sessionId)}/behavior`, {}, signal),
+  audit: (filters: { action?: string; q?: string; beforeId?: number }, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ limit: "50" });
+    if (filters.action) p.set("action", filters.action);
+    if (filters.q) p.set("q", filters.q);
+    if (filters.beforeId) p.set("before_id", String(filters.beforeId));
+    return request<AuditPage>(`/admin/audit?${p}`, {}, signal);
+  },
+  verifyAudit: (signal?: AbortSignal) => request<ChainCheck>("/admin/audit/verify", {}, signal),
+  students: (signal?: AbortSignal) => request<Student[]>("/admin/students?limit=1000", {}, signal),
+
   // Actions: each needs the admin PIN again (the server re-checks it and audit-logs the attempt).
   lockSession: (sessionId: string, adminPin: string) =>
     request<{ status: string }>("/session/override/lock", {
@@ -162,6 +224,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ session_id: sessionId, admin_pin: adminPin }),
     }),
+  exportAudit: (filters: { action?: string; q?: string }, adminPin: string) => {
+    const p = new URLSearchParams();
+    if (filters.action) p.set("action", filters.action);
+    if (filters.q) p.set("q", filters.q);
+    return request<Blob>(`/admin/audit/export?${p}`, { headers: { "X-Admin-PIN": adminPin } }, undefined, "blob");
+  },
+  updatePolicy: (changes: Partial<PolicyValues>, adminPin: string) =>
+    request<Policy>("/admin/policy", { method: "PUT", body: JSON.stringify({ admin_pin: adminPin, ...changes }) }),
   unlockAccount: (userId: string, adminPin: string) =>
     request<{ status: string }>("/admin/accounts/unlock", {
       method: "POST",
