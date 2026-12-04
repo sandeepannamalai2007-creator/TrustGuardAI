@@ -1,6 +1,8 @@
 import { Activity, FileText, Keyboard, LayoutDashboard, LogOut, Monitor, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "@/auth";
+import { api } from "@/lib/api";
+import { usePoll } from "@/lib/usePoll";
 import { cn } from "@/lib/cn";
 import { LogoMark } from "./Logo";
 
@@ -31,6 +33,8 @@ const GROUPS: { label: string; items: Item[] }[] = [
 
 export function Sidebar() {
   const { signOut } = useAuth();
+  // Flagged sessions in the last 24 h, shown as a badge on Threats.
+  const flagged = usePoll((signal) => api.threats(24, signal), 10_000).data?.length ?? 0;
   return (
     <nav aria-label="Main" className="flex w-full flex-col gap-7 px-3.5 py-5 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
       <div className="flex items-center gap-2.5 px-2">
@@ -55,6 +59,11 @@ export function Sidebar() {
               >
                 <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
                 {label}
+                {to === "/threats" && flagged > 0 && (
+                  <span className="ml-auto rounded-full bg-suspicious px-[7px] text-xs font-semibold text-ground" aria-label={`${flagged} flagged`}>
+                    {flagged}
+                  </span>
+                )}
               </NavLink>
             ))}
           </div>

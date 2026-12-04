@@ -54,3 +54,63 @@ export function actionTone(action: string, result: string): Tone {
   if (["session_unlock", "account_unlock", "policy_update", "admin_login", "admin_override"].includes(action)) return "info";
   return "neutral";
 }
+
+export function duration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  if (m < 1) return `${Math.round(seconds)} s`;
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+export function shortId(id: string | null): string {
+  return id ? id.slice(0, 8) : "–";
+}
+
+export const STATE_TONE: Record<SecurityState, Tone> = {
+  NORMAL: "normal",
+  SUSPICIOUS: "suspicious",
+  HIGH_RISK: "high",
+  LOCKED: "locked",
+};
+
+const FEATURE: Record<string, { label: string; unit: string; more: string; less: string }> = {
+  avg_dwell_time_ms: { label: "Average hold time", unit: "ms", more: "Keys are held longer than usual", less: "Keys are released faster than usual" },
+  std_dwell_time_ms: { label: "Hold time spread", unit: "ms", more: "Hold times are less even than usual", less: "Hold times are more even than usual" },
+  avg_flight_time_ms: { label: "Average gap between keys", unit: "ms", more: "Gaps between keys are longer than usual", less: "Gaps between keys are shorter than usual" },
+  std_flight_time_ms: { label: "Gap spread", unit: "ms", more: "The rhythm is less even than usual", less: "The rhythm is more even than usual" },
+  typing_speed_cps: { label: "Typing speed", unit: "keys/s", more: "Typing is faster than usual", less: "Typing is slower than usual" },
+  dwell_flight_ratio: { label: "Hold to gap ratio", unit: "", more: "Holds are long relative to gaps", less: "Holds are short relative to gaps" },
+  pause_frequency: { label: "Pauses per 10 keys", unit: "", more: "More pauses than usual", less: "Fewer pauses than usual" },
+};
+
+export interface Reason {
+  text: string;            // plain-language sentence
+  feature?: string;        // e.g. "Average gap between keys"
+  current?: string;
+  baseline?: string;
+  spread?: number;         // how many of the student's usual variations away
+}
+
+const EXPLAIN = /^(?:Most different from your baseline -> )?(\w+): ([\d.]+) vs baseline ([\d.]+)(?: \(([\d.]+)x typical variation\))?$/;
+
+/** Turn the verifier's explanation strings into sentences a proctor can read. */
+export function describeReason(raw: string): Reason {
+  const m = EXPLAIN.exec(raw.trim());
+  const f = m && FEATURE[m[1]];
+  if (!m || !f) return { text: raw };
+  const current = Number(m[2]);
+  const baseline = Number(m[3]);
+  const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}${f.unit ? ` ${f.unit}` : ""}`;
+  const spread = m[4] ? Number(m[4]) : undefined;
+  return {
+    text: `${current >= baseline ? f.more : f.less}: ${fmt(current)} against a baseline of ${fmt(baseline)}.`,
+    feature: f.label,
+    current: fmt(current),
+    baseline: fmt(baseline),
+    spread,
+  };
+}
+
+export const SEVERITY_LABEL = { critical: "Critical", high: "High", medium: "Medium" } as const;
+export const SEVERITY_TONE: Record<keyof typeof SEVERITY_LABEL, Tone> = { critical: "locked", high: "high", medium: "suspicious" };
+

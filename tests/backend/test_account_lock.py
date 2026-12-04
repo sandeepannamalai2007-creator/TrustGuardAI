@@ -26,6 +26,10 @@ def test_bot_during_enrollment_is_locked_and_not_enrolled(client, db_session):
     assert r.status_code == 200
     assert r.json()["security_state"] == "LOCKED"
 
+    # The 0 is logged so the session's trust history shows the drop...
+    from db_models import ExamSession, TrustLog
+    row = db_session.query(ExamSession).filter_by(session_uuid=t.sid).one()
+    assert [log.trust_score for log in db_session.query(TrustLog).filter_by(session_id=row.id)] == [0.0]
     student = db_session.query(Student).filter_by(student_id="enrollbot").one()
     assert db_session.query(BehaviorProfile).filter_by(student_id=student.id).count() == 0
     assert student.review_locked_at is not None

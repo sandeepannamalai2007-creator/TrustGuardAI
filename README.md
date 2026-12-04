@@ -165,7 +165,11 @@ npm run build        # or `npm run dev` for live reload on :5173, proxying the A
 
 ![Proctor console overview with live data](docs/media/console-overview.png)
 
-The console is being built screen by screen from the approved designs. The Overview is live; Sessions, Threats, Behavior, Audit log and Settings come next. Until then, the student app at `/app/` still has the original dashboard.
+| Sessions | Threats |
+|---|---|
+| ![Sessions with live trust and a selected session](docs/media/console-sessions.png) | ![Threats with reasons, trust history and actions](docs/media/console-threats.png) |
+
+The console is being built screen by screen from the approved designs. **Overview, Sessions and Threats** are live: proctors see every session's trust, read why a session was flagged in plain language, and lock or unlock with the admin PIN. Behavior, Audit log and Settings come next; until then, the student app at `/app/` still has the original dashboard.
 
 **Tests, lint and benchmark:**
 

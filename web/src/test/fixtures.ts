@@ -45,3 +45,68 @@ export function mockApi(handler: Handler) {
   vi.stubGlobal("fetch", fetchMock);
   return { calls, fetchMock };
 }
+
+import type { SessionDetail, SessionSummary, Threat } from "@/lib/api";
+
+export function sessionFixture(over: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    session_id: "11111111-aaaa-4bbb-8ccc-000000000001",
+    user_id: "21CS001",
+    name: "Asha Rao",
+    started_at: "2026-12-04T09:00:00",
+    last_seen_at: "2026-12-04T09:40:00",
+    ended_at: null,
+    active: true,
+    duration_s: 2400,
+    device: "Chrome, Windows",
+    security_state: "NORMAL",
+    enrolling: false,
+    trust_score: 84,
+    low_windows: 0,
+    explanations: [],
+    ...over,
+  };
+}
+
+export const ravi = sessionFixture({
+  session_id: "22222222-aaaa-4bbb-8ccc-000000000002",
+  user_id: "21CS087",
+  name: "Ravi Kumar",
+  security_state: "HIGH_RISK",
+  trust_score: 36,
+  low_windows: 2,
+  explanations: ["Most different from your baseline -> avg_flight_time_ms: 224.0 vs baseline 113.0 (2.9x typical variation)"],
+});
+export const meera = sessionFixture({
+  session_id: "33333333-aaaa-4bbb-8ccc-000000000003",
+  user_id: "21CS112",
+  name: "Meera Shah",
+  security_state: "LOCKED",
+  trust_score: 0,
+  explanations: ["Key hold and gap times barely vary: scripted typing."],
+});
+
+export function detailFixture(s: SessionSummary, over: Partial<SessionDetail> = {}): SessionDetail {
+  return {
+    ...s,
+    trust_history: [
+      { timestamp: "2026-12-04T09:30:00", trust_score: 82 },
+      { timestamp: "2026-12-04T09:35:00", trust_score: 45 },
+      { timestamp: "2026-12-04T09:40:00", trust_score: s.trust_score ?? 0 },
+    ],
+    events: [{ id: 3, timestamp: "2026-12-04T09:40:00", actor: "system", action: "session_lock", target: s.session_id ?? "", result: "SUCCESS", details: "locked" }],
+    account_locked: s.security_state === "LOCKED",
+    account_lock_reason: s.security_state === "LOCKED" ? "Scripted typing detected (near-constant key timing)" : null,
+    ...over,
+  };
+}
+
+export function threatOf(s: SessionSummary, severity: Threat["severity"]): Threat {
+  return { session: s, severity, detected_at: s.last_seen_at, reasons: s.explanations };
+}
+
+/** Answers shared by every signed-in page: the policy and the sidebar's threat badge. */
+export function common(url: string) {
+  if (url === "/admin/policy") return { status: 200, body: { accept_threshold: 50, adaptive_threshold: true, escalation_windows: 3, deescalation_windows: 2, max_step_up_failures: 5 } };
+  return undefined;
+}

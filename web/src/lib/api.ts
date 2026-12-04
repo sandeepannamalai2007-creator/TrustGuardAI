@@ -40,6 +40,47 @@ export interface Overview {
   session_store: string;
 }
 
+export interface SessionSummary {
+  session_id: string | null;
+  user_id: string;
+  name: string;
+  started_at: string | null;
+  last_seen_at: string | null;
+  ended_at: string | null;
+  active: boolean;
+  duration_s: number;
+  device: string | null;
+  security_state: SecurityState;
+  enrolling: boolean;
+  trust_score: number | null;
+  low_windows: number;
+  explanations: string[];
+}
+
+export interface SessionDetail extends SessionSummary {
+  trust_history: { timestamp: string; trust_score: number }[];
+  events: DashboardEvent[];
+  account_locked: boolean;
+  account_lock_reason: string | null;
+}
+
+export type Severity = "critical" | "high" | "medium";
+
+export interface Threat {
+  session: SessionSummary;
+  severity: Severity;
+  detected_at: string | null;
+  reasons: string[];
+}
+
+export interface Policy {
+  accept_threshold: number;
+  adaptive_threshold: boolean;
+  escalation_windows: number;
+  deescalation_windows: number;
+  max_step_up_failures: number;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -78,9 +119,6 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
     throw new ApiError(0, "Can't reach the TrustGuard API. Check that the server is running.");
   }
 
-  if (response.status === 401 || (response.status === 403 && token && path.startsWith("/admin/") && path !== "/admin/login")) {
-    onUnauthorized();
-  }
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
@@ -88,6 +126,10 @@ async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSi
       if (typeof body?.detail === "string") detail = body.detail;
     } catch {
       /* not JSON */
+    }
+    // Only a rejected token ends the admin session; a wrong PIN on an action is a normal error.
+    if (token && (response.status === 401 || (response.status === 403 && detail === "Admin role authorization required"))) {
+      onUnauthorized();
     }
     throw new ApiError(response.status, detail);
   }
@@ -102,4 +144,27 @@ export const api = {
     }),
   overview: (windowMinutes: number, signal?: AbortSignal) =>
     request<Overview>(`/admin/overview?window_minutes=${windowMinutes}`, {}, signal),
+  sessions: (activeOnly: boolean, signal?: AbortSignal) =>
+    request<SessionSummary[]>(`/admin/sessions?active_only=${activeOnly}&limit=500`, {}, signal),
+  session: (sessionId: string, signal?: AbortSignal) =>
+    request<SessionDetail>(`/admin/sessions/${encodeURIComponent(sessionId)}`, {}, signal),
+  threats: (hours: number, signal?: AbortSignal) => request<Threat[]>(`/admin/threats?hours=${hours}`, {}, signal),
+  policy: (signal?: AbortSignal) => request<Policy>("/admin/policy", {}, signal),
+
+  // Actions: each needs the admin PIN again (the server re-checks it and audit-logs the attempt).
+  lockSession: (sessionId: string, adminPin: string) =>
+    request<{ status: string }>("/session/override/lock", {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId, admin_pin: adminPin }),
+    }),
+  unlockSession: (sessionId: string, adminPin: string) =>
+    request<{ status: string }>("/session/override/unlock", {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId, admin_pin: adminPin }),
+    }),
+  unlockAccount: (userId: string, adminPin: string) =>
+    request<{ status: string }>("/admin/accounts/unlock", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId, admin_pin: adminPin }),
+    }),
 };
