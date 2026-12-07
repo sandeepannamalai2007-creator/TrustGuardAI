@@ -84,7 +84,6 @@
 }
 
 [data-theme="light"] .form-select,
-[data-theme="light"] #adminPinInput,
 [data-theme="light"] #userIdInput {
     background: #f1f5f9 !important;
     border-color: #cbd5e1 !important;
@@ -120,30 +119,6 @@
         linear-gradient(90deg, rgba(0,0,0,0.03) 1px, transparent 1px);
     border-color: #cbd5e1;
     box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.05);
-}
-
-[data-theme="light"] .ledger-lock-panel {
-    background: #f1f5f9;
-    border-color: #cbd5e1;
-}
-
-[data-theme="light"] .audit-table {
-    background: #ffffff;
-}
-
-[data-theme="light"] .audit-table th {
-    background: #f1f5f9;
-    color: #0284c7;
-    border-bottom-color: #cbd5e1;
-}
-
-[data-theme="light"] .audit-table td {
-    color: #334155;
-    border-bottom-color: #e2e8f0;
-}
-
-[data-theme="light"] .audit-table tr:hover {
-    background: #f8fafc;
 }
 
 [data-theme="light"] .metric-comparison-box {
@@ -215,8 +190,6 @@
 [data-theme="light"] .gauge-track {
     stroke: rgba(0, 0, 0, 0.06);
 }
-
-
 
 /* Reset & Base */
 * {
@@ -410,7 +383,6 @@ body {
     box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.5), 0 0 25px rgba(56, 189, 248, 0.12);
 }
 
-
 .card-header {
     display: flex;
     justify-content: space-between;
@@ -573,25 +545,6 @@ textarea::placeholder {
     background: rgba(56, 189, 248, 0.1);
     border-color: var(--text-cyber);
     color: var(--text-cyber);
-}
-
-/* Security Policy Settings Card */
-.policy-card {
-    border-left: 6px solid var(--text-cyber);
-}
-
-.policy-settings {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.policy-label {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-muted);
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
 }
 
 .form-select {
@@ -969,133 +922,9 @@ textarea::placeholder {
     box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
 }
 
-/* Secure Audit Ledger */
-.audit-ledger-section {
-    margin-top: 35px;
-    margin-bottom: 25px;
-}
-
-.ledger-lock-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 40px 20px;
-    text-align: center;
-    background: rgba(5, 11, 20, 0.4);
-    border-radius: 12px;
-    border: 1px dashed rgba(255, 255, 255, 0.05);
-}
-
-.lock-icon {
-    font-size: 40px;
-    margin-bottom: 15px;
-    filter: drop-shadow(0 0 10px var(--clr-suspicious));
-}
-
-.ledger-lock-panel p {
-    color: var(--text-muted);
-    font-size: 14px;
-    margin-bottom: 20px;
-    max-width: 500px;
-}
-
-.pin-entry-group {
-    display: flex;
-    gap: 12px;
-    width: 100%;
-    max-width: 360px;
-}
-
-#adminPinInput {
-    flex: 1;
-    background: #020617;
-    border: 1px solid var(--border-color);
-    border-radius: 10px;
-    padding: 12px 15px;
-    color: white;
-    font-size: 15px;
-    outline: none;
-    text-align: center;
-    letter-spacing: 4px;
-    font-family: var(--font-mono);
-}
-
-#adminPinInput:focus {
-    border-color: var(--text-cyber);
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.15);
-}
-
-.error-msg {
-    color: var(--clr-suspicious);
-    font-size: 13px;
-    margin-top: 15px;
-    font-weight: 600;
-}
-
-/* Hidden elements */
-.hidden-ledger-content {
-    display: none !important;
-}
-
-/* Table styling */
-.ledger-table-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    animation: fadeIn 0.4s ease;
-}
-
-.table-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 15px;
-}
-
-.table-scroll-container {
-    width: 100%;
-    overflow-x: auto;
-    border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.audit-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-family: var(--font-primary);
-    font-size: 13px;
-    text-align: left;
-    background: rgba(5, 11, 20, 0.5);
-}
-
-.audit-table th {
-    background: rgba(15, 23, 42, 0.8);
-    padding: 15px;
-    font-weight: 700;
-    color: var(--text-cyber);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.audit-table td {
-    padding: 14px 15px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-    color: #cbd5e1;
-    font-family: var(--font-mono);
-}
-
-.audit-table tr:hover {
-    background: rgba(255, 255, 255, 0.01);
-}
-
-.text-center {
-    text-align: center;
-}
-
 @keyframes fadeIn {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
-}
-
 }
 
 /* Unified Metrics Comparison Grid */

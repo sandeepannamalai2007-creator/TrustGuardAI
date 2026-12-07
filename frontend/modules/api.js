@@ -20,8 +20,6 @@ function resolveApiUrl() {
 
 export const API_URL = resolveApiUrl();
 
-let adminAccessToken = null;
-
 /**
  * fetch() with an AbortController timeout.
  */
@@ -109,91 +107,6 @@ export async function apiVerifyStepUp(sessionId, pin, accessToken) {
         body: JSON.stringify({ session_id: sessionId, pin })
     }, 10000);
     return jsonOrThrow(response, "Verification failed");
-}
-
-/**
- * Helper to obtain or reuse Admin JWT token
- */
-export async function getAdminToken(adminPin) {
-    if (adminAccessToken) return adminAccessToken;
-    const response = await fetchWithTimeout(`${API_URL}/admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_pin: adminPin })
-    }, 10000);
-    if (!response.ok) {
-        throw new Error("Admin authentication failed (invalid PIN)");
-    }
-    const data = await response.json();
-    adminAccessToken = data.access_token;
-    return adminAccessToken;
-}
-
-/**
- * POST /session/override/lock — admin force-lock.
- * Requires Admin JWT + Admin PIN.
- */
-export async function apiOverrideLock(sessionId, adminPin) {
-    const token = await getAdminToken(adminPin);
-    return fetchWithTimeout(`${API_URL}/session/override/lock`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({ session_id: sessionId, admin_pin: adminPin })
-    }, 10000);
-}
-
-/**
- * POST /session/override/unlock — admin emergency unlock.
- * Requires Admin JWT + Admin PIN.
- */
-export async function apiOverrideUnlock(sessionId, adminPin) {
-    const token = await getAdminToken(adminPin);
-    return fetchWithTimeout(`${API_URL}/session/override/unlock`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({ session_id: sessionId, admin_pin: adminPin })
-    }, 10000);
-}
-
-/**
- * GET /session/history — admin audit ledger.
- * Requires Admin JWT + Admin PIN header.
- */
-export async function apiFetchAuditLogs(pin) {
-    const token = await getAdminToken(pin);
-    const response = await fetchWithTimeout(`${API_URL}/session/history`, {
-        method: "GET",
-        headers: {
-            "X-Admin-PIN": pin,
-            "Authorization": `Bearer ${token}`
-        }
-    }, 10000);
-    if (response.status === 403) throw new Error("Invalid Security PIN or Admin Role");
-    if (!response.ok) throw new Error("Server error: " + response.status);
-    return response.json();
-}
-
-/**
- * GET /session/export/csv — download audit CSV.
- * Requires Admin JWT + Admin PIN header.
- */
-export async function apiExportCsv(pin) {
-    const token = await getAdminToken(pin);
-    const response = await fetchWithTimeout(`${API_URL}/session/export/csv`, {
-        method: "GET",
-        headers: {
-            "X-Admin-PIN": pin,
-            "Authorization": `Bearer ${token}`
-        }
-    }, 10000);
-    if (!response.ok) throw new Error("HTTP error " + response.status);
-    return response.text();
 }
 
 function authHeaders(accessToken) {

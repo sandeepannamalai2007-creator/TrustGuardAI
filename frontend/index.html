@@ -136,22 +136,6 @@
             </div>
         </div>
 
-        <!-- Active Security Policy Panel -->
-        <div class="card glass policy-card">
-            <div class="card-header">
-                <h2>🛡️ Active Security Policy</h2>
-                <span class="terminal-badge">ENFORCED</span>
-            </div>
-            <div class="policy-settings">
-                <label for="policySelect" class="policy-label">Sensitivity Tier</label>
-                <select id="policySelect" class="form-select" aria-label="Sensitivity Tier">
-                    <option value="balanced" selected>Balanced Mode (Threshold: 50%)</option>
-                    <option value="strict">Strict Mode (Threshold: 75%)</option>
-                    <option value="relaxed">Relaxed Mode (Threshold: 30%)</option>
-                </select>
-            </div>
-        </div>
-
         <!-- Security Alert Console -->
         <div id="alertCard" class="card glass alert-card genuine-alert">
             <div class="alert-header">
@@ -227,88 +211,6 @@
         </section>
 
     </main>
-
-    <!-- SecOps: live telemetry and admin tools -->
-    <section class="secops-section" style="margin-bottom: 25px;">
-        <div class="card glass secops-card">
-            <div class="card-header">
-                <h2>📈 SecOps Real-Time Telemetry & Threat Graph</h2>
-                <div class="secops-badges">
-                    <span id="secopsActiveBadge" class="session-badge human-badge" style="margin-right: 8px;">ACTIVE: 1</span>
-                    <span id="secopsWarningBadge" class="session-badge" style="margin-right: 8px; background: rgba(245, 158, 11, 0.1); border-color: var(--clr-warning); color: var(--clr-warning);">WARNING: 0</span>
-                    <span id="secopsLockedBadge" class="session-badge suspicious-badge">LOCKED: 0</span>
-                </div>
-            </div>
-            
-            <p class="description">Live continuous trust score trend analysis, risk distribution monitoring, and security audit export controls.</p>
-
-            <div class="secops-chart-container" style="margin-bottom: 20px; background: rgba(2, 6, 23, 0.5); padding: 15px; border-radius: 14px; border: 1px solid var(--border-color);">
-                <canvas id="secopsChart" height="110"></canvas>
-            </div>
-
-            <div class="secops-controls" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
-                <div class="admin-override-group" style="display: flex; gap: 12px;">
-                    <button id="forceLockBtn" class="btn btn-danger" aria-label="Force Lock Workstation" style="padding: 10px 18px; font-size: 13px;">🔒 Force Lock</button>
-                    <button id="forceUnlockBtn" class="btn btn-secondary" aria-label="Force Unlock Workstation" style="padding: 10px 18px; font-size: 13px;">🔓 Force Unlock</button>
-                </div>
-                <div class="export-group">
-                    <button id="exportCsvBtn" class="btn btn-primary" aria-label="Export Security Audit CSV" style="padding: 10px 20px; font-size: 13px;">📥 Export CSV Compliance Report</button>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- SECURE DATABASE AUDIT LEDGER -->
-    <section class="audit-ledger-section">
-
-        <div class="card glass ledger-card">
-            <div class="card-header">
-                <h2>🔐 Secure Security Audit Ledger (Database Log Analyzer)</h2>
-                <span id="ledgerBadge" class="session-badge active-badge suspicious-badge">LOCKED</span>
-            </div>
-            
-            <!-- Lock Screen Panel -->
-            <div id="ledgerLockPanel" class="ledger-lock-panel">
-                <span class="lock-icon">🔒</span>
-                <p>This ledger accesses raw database tables containing sensitive biometric identity trust records.</p>
-                <div class="pin-entry-group">
-                    <label for="adminPinInput" class="visually-hidden">Admin Security PIN</label>
-                    <input type="password" id="adminPinInput" placeholder="Enter Admin PIN..." maxlength="8" aria-label="Admin Security PIN">
-                    <button id="unlockLedgerBtn" class="btn btn-primary" aria-label="Unlock Ledger">Authorize & Unlock</button>
-                </div>
-                <p id="ledgerErrorMsg" class="error-msg"></p>
-            </div>
-            
-            <!-- Table Panel (Hidden initially) -->
-            <div id="ledgerTablePanel" class="ledger-table-panel hidden-ledger-content">
-                <div class="table-actions">
-                    <button id="refreshLedgerBtn" class="btn btn-secondary">🔄 Refresh Data</button>
-                    <button id="lockLedgerBtn" class="btn btn-secondary">🔒 Lock Ledger</button>
-                </div>
-                <div class="table-scroll-container">
-                    <table class="audit-table">
-                        <thead>
-                            <tr>
-                                <th>Timestamp</th>
-                                <th>Student ID</th>
-                                <th>Session ID</th>
-                                <th>Trust Score</th>
-                                <th>Similarity</th>
-                                <th>Avg Dwell</th>
-                                <th>Avg Flight</th>
-                                <th>Speed (cps)</th>
-                            </tr>
-                        </thead>
-                        <tbody id="auditTableBody">
-                            <tr>
-                                <td colspan="8" class="text-center">No logs loaded yet. Click Refresh.</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </section>
 
     <!-- COMPACT BIOMETRIC TELEMETRY & BASELINE COMPARISON -->
     <section class="analytics-row">

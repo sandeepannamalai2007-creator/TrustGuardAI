@@ -84,7 +84,6 @@ export function resetBackendOnline() { _backendOnline = null; }
 // -------------------------
 let _currentThreshold = 50;
 export function setThreshold(t) { _currentThreshold = t; }
-export function getThreshold() { return _currentThreshold; }
 
 export function updateDashboard(score, dwellTimes, flightTimes, mouseVelocities,
     totalCharacters, activeTypingTime, sessionStart, average, standardDeviation) {

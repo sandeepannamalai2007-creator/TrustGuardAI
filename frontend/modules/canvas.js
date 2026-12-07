@@ -1,9 +1,8 @@
 // ============================================================
 // modules/canvas.js
-// Three canvas renderers:
+// Canvas renderers:
 //  - drawBgRain()      Ambient cyber rain background
 //  - drawKinematics()  Live mouse kinematics overlay
-//  - drawSecOpsChart() SecOps real-time trust trend chart
 // ============================================================
 
 // -----------------------------------------------------------------------
@@ -150,114 +149,7 @@ function drawKinematics() {
 }
 
 // -----------------------------------------------------------------------
-// 3. SecOps real-time trust trend chart
-// -----------------------------------------------------------------------
-let _lastHistory = [];
-let _lastThreshold = 50;
-
-/**
- * Trust score over the most recent windows. Width follows the container, so the
- * chart fills the card at any window size and stays sharp on high-DPI screens.
- */
-export function drawSecOpsChart(secopsHistory = _lastHistory, threshold = _lastThreshold) {
-    _lastHistory = secopsHistory;
-    _lastThreshold = threshold;
-    const canvas = document.getElementById("secopsChart");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const width = Math.max(canvas.parentElement ? canvas.parentElement.clientWidth - 30 : 600, 200);
-    const height = 140;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-
-    const isLight = document.documentElement.getAttribute("data-theme") === "light";
-    const grid = isLight ? "rgba(15,23,42,0.10)" : "rgba(148,163,184,0.12)";
-    const label = isLight ? "#475569" : "#94a3b8";
-    const left = 34, right = 12, top = 12, bottom = 18;
-    const plotW = width - left - right, plotH = height - top - bottom;
-    const yOf = (v) => top + (1 - Math.max(0, Math.min(100, v)) / 100) * plotH;
-
-    // Scale: 0 / 50 / 100
-    ctx.font = "11px 'JetBrains Mono', monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (const v of [0, 50, 100]) {
-        ctx.strokeStyle = grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(left, yOf(v)); ctx.lineTo(width - right, yOf(v)); ctx.stroke();
-        ctx.fillStyle = label;
-        ctx.fillText(String(v), left - 6, yOf(v));
-    }
-
-    // Accept/reject threshold
-    ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = "rgba(245,158,11,0.7)";
-    ctx.beginPath(); ctx.moveTo(left, yOf(threshold)); ctx.lineTo(width - right, yOf(threshold)); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(245,158,11,0.9)";
-    ctx.fillText(`threshold ${Math.round(threshold)}`, left + 6, yOf(threshold) - 9);
-
-    const data = secopsHistory.filter((v) => Number.isFinite(v));
-    if (data.length < 2) {
-        ctx.textAlign = "center";
-        ctx.fillStyle = label;
-        ctx.fillText("Start a session and type — your trust score appears here every 5 seconds", left + plotW / 2, top + plotH / 2 + 22);
-        return;
-    }
-
-    const step = plotW / Math.max(data.length - 1, 1);
-    const xOf = (i) => left + i * step;
-
-    // Area under the line
-    const fill = ctx.createLinearGradient(0, top, 0, top + plotH);
-    fill.addColorStop(0, isLight ? "rgba(2,132,199,0.22)" : "rgba(56,189,248,0.25)");
-    fill.addColorStop(1, "rgba(56,189,248,0)");
-    ctx.beginPath();
-    ctx.moveTo(xOf(0), yOf(data[0]));
-    data.forEach((v, i) => ctx.lineTo(xOf(i), yOf(v)));
-    ctx.lineTo(xOf(data.length - 1), top + plotH);
-    ctx.lineTo(xOf(0), top + plotH);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-
-    // Line
-    ctx.beginPath();
-    data.forEach((v, i) => (i ? ctx.lineTo(xOf(i), yOf(v)) : ctx.moveTo(xOf(i), yOf(v))));
-    ctx.strokeStyle = isLight ? "#0284c7" : "#38bdf8";
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-
-    // Points: green above the threshold, red below
-    data.forEach((v, i) => {
-        ctx.beginPath();
-        ctx.arc(xOf(i), yOf(v), 3.2, 0, 2 * Math.PI);
-        ctx.fillStyle = v >= threshold ? "#10b981" : "#ef4444";
-        ctx.fill();
-    });
-
-    // Latest value
-    const last = data[data.length - 1];
-    ctx.textAlign = "right";
-    ctx.fillStyle = last >= threshold ? "#10b981" : "#ef4444";
-    ctx.font = "bold 12px 'JetBrains Mono', monospace";
-    ctx.fillText(`now ${last.toFixed(1)}`, width - right, top + 2);
-    ctx.textAlign = "left";
-    ctx.fillStyle = label;
-    ctx.font = "11px 'JetBrains Mono', monospace";
-    ctx.fillText(`last ${data.length} windows`, left, height - 6);
-}
-
-// -----------------------------------------------------------------------
-// 4. Spotlight glow — cursor tracking per card
+// 3. Spotlight glow — cursor tracking per card
 // -----------------------------------------------------------------------
 export function initSpotlightGlow() {
     document.querySelectorAll(".card").forEach(card => {

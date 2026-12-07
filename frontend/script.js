@@ -9,7 +9,7 @@
 //   modules/capture.js  — keystroke/mouse biometric capture
 //   modules/canvas.js   — background rain, kinematics, SecOps chart
 //   modules/ui.js       — DOM updates, gauges, theme, telemetry log
-//   modules/secops.js   — SecOps dashboard, step-up, lock/unlock
+//   modules/secops.js   — step-up modal and lock screen (proctor tools: /console)
 // ============================================================
 
 import { apiStartSession, apiSendFeatures, apiEndSession } from "./modules/api.js";
@@ -21,17 +21,16 @@ import {
     average, standardDeviation, windowFeatures,
     initCapture
 } from "./modules/capture.js";
-import { initBgRain, initKinematicsCanvas, initSpotlightGlow, drawSecOpsChart } from "./modules/canvas.js";
+import { initBgRain, initKinematicsCanvas, initSpotlightGlow } from "./modules/canvas.js";
 import {
     updateLiveStatus, logTelemetry, setBackendStatus,
     getBackendOnline, resetBackendOnline,
     updateDashboard, showError, initTheme,
-    setThreshold, getThreshold
+    setThreshold
 } from "./modules/ui.js";
 import {
-    recordSecOpsTelemetry, showStepUpModal, hideStepUpModal,
-    initStepUpModal, initAdminOverrides, initAuditLedger,
-    initCsvExport, lockWorkstation as _lockWorkstation
+    showStepUpModal, hideStepUpModal,
+    initStepUpModal, lockWorkstation as _lockWorkstation
 } from "./modules/secops.js";
 import { initPhraseEnrollment, initPhraseStepUp } from "./modules/phrase.js";
 import { getCredentials, initAccountUI } from "./modules/account.js";
@@ -70,12 +69,6 @@ initAccountUI(
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
 initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal(), () => { hideStepUpModal(); lockWorkstation(); });
 
-initAdminOverrides(getSessionId, () => lockWorkstation());
-initAuditLedger();
-initCsvExport();
-
-window.addEventListener("resize", () => drawSecOpsChart());   // redraw the same data at the new size
-document.addEventListener("DOMContentLoaded", () => drawSecOpsChart([]));
 
 // -----------------------------------------------------------------------
 // Backend connection & session lifecycle
@@ -182,7 +175,6 @@ async function sendFeatures() {
         }
 
         logTelemetry(`Biometrics accepted. Score returned: ${data.trust_score}% | State: ${data.security_state || "NORMAL"}`, "api");
-        recordSecOpsTelemetry(data.trust_score, data.security_state);
 
         if (data.step_up_required) showStepUpModal();
         if (data.adaptive_threshold) setThreshold(data.adaptive_threshold);
@@ -275,7 +267,6 @@ const startBtn = document.getElementById("startBtn");
 const endBtn = document.getElementById("endBtn");
 const resetBtn = document.getElementById("resetBtn");
 const exportBtn = document.getElementById("exportBtn");
-const policySelect = document.getElementById("policySelect");
 const copySessionBtn = document.getElementById("copySessionBtn");
 
 if (startBtn) {
@@ -336,17 +327,6 @@ if (endBtn) {
         const typingArea = document.getElementById("typingArea");
         if (typingArea) { typingArea.disabled = true; typingArea.placeholder = "[SESSION TERMINATED] Start session to resume continuous monitoring."; }
         logTelemetry("Continuous authentication monitoring terminated.", "system");
-    });
-}
-
-if (policySelect) {
-    policySelect.addEventListener("change", (e) => {
-        const val = e.target.value;
-        if (val === "strict") { setThreshold(75); logTelemetry("Security Policy escalated to Strict (75% Threshold).", "warning"); }
-        else if (val === "relaxed") { setThreshold(30); logTelemetry("Security Policy reduced to Relaxed (30% Threshold).", "info"); }
-        else { setThreshold(50); logTelemetry("Security Policy reset to Balanced (50% Threshold).", "system"); }
-        const rawScore = parseInt(document.getElementById("trustScore")?.textContent);
-        if (!isNaN(rawScore)) updateDashboard(rawScore, dwellTimes, flightTimes, mouseVelocities, totalCharacters, activeTypingTime, sessionStart, average, standardDeviation);
     });
 }
 
