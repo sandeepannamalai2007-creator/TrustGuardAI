@@ -1,11 +1,15 @@
 import hashlib
+import threading
 from datetime import UTC, datetime
 
 from db_models import AuditLog
 from logging_config import log_security_event
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 GENESIS_HASH = "0" * 64
+_AUDIT_WRITE_LOCK = threading.Lock()
+_PG_AUDIT_LOCK_KEY = 0x54474155  # "TGAU"
 
 
 def calculate_entry_hash(
@@ -36,37 +40,42 @@ def record_audit_event(
     Creates a cryptographically chained audit log entry.
     Each entry seals the previous record's hash, forming an immutable hash chain.
     """
-    latest = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
-    previous_hash = latest.event_hash if latest else GENESIS_HASH
+    with _AUDIT_WRITE_LOCK:
+        bind = db.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _PG_AUDIT_LOCK_KEY})
 
-    now = datetime.now(UTC)
-    timestamp_iso = now.isoformat()
+        latest = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
+        previous_hash = latest.event_hash if latest else GENESIS_HASH
 
-    event_hash = calculate_entry_hash(
-        previous_hash=previous_hash,
-        timestamp_iso=timestamp_iso,
-        actor=actor,
-        action=action,
-        target=target,
-        result=result,
-        details=details,
-        ip_address=ip_address,
-    )
+        now = datetime.now(UTC)
+        timestamp_iso = now.isoformat()
 
-    audit_record = AuditLog(
-        timestamp=now,
-        actor=actor,
-        action=action,
-        target=target,
-        result=result,
-        details=details,
-        ip_address=ip_address,
-        previous_hash=previous_hash,
-        event_hash=event_hash,
-    )
-    db.add(audit_record)
-    db.commit()
-    db.refresh(audit_record)
+        event_hash = calculate_entry_hash(
+            previous_hash=previous_hash,
+            timestamp_iso=timestamp_iso,
+            actor=actor,
+            action=action,
+            target=target,
+            result=result,
+            details=details,
+            ip_address=ip_address,
+        )
+
+        audit_record = AuditLog(
+            timestamp=now,
+            actor=actor,
+            action=action,
+            target=target,
+            result=result,
+            details=details,
+            ip_address=ip_address,
+            previous_hash=previous_hash,
+            event_hash=event_hash,
+        )
+        db.add(audit_record)
+        db.commit()
+        db.refresh(audit_record)
 
     # Log structured security event for SIEM/logging collectors
     log_security_event(

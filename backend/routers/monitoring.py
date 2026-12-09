@@ -107,7 +107,7 @@ def receive_features(
         return FeatureResponse(
             status="insufficient_data",
             message="INSUFFICIENT_SIGNAL: No usable biometric timing collected during window. Security state preserved.",
-            trust_score=session.get("last_trust_score", 50.0),
+            trust_score=session.get("last_trust_score", session.get("trust_score", 100.0)),
             security_state=current_state,
             explanations=["Insufficient biometric data captured during window."],
             next_nonce=next_nonce,

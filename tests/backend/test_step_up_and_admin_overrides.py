@@ -27,16 +27,15 @@ def test_step_up_verification_flow():
     assert step_resp.json()["security_state"] == "NORMAL"
 
 def test_admin_force_lock_and_unlock_override():
-    # 1. Start an admin session
+    # 1. Start a student session and obtain an admin token
     start_resp = start_session(client, json={
         "user_id": "Student_Override_Test",
         "demo_mode": True,
-        "admin_pin": settings.ADMIN_PIN
     })
     session_id = start_resp.json()["session_id"]
-    access_token = start_resp.json()["access_token"]
+    admin_token = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN}).json()["access_token"]
 
-    headers = {"Authorization": f"Bearer {access_token}"}
+    headers = {"Authorization": f"Bearer {admin_token}"}
 
     # 2. Admin Force Lock (with Admin Bearer token + Admin PIN)
     lock_resp = client.post(
@@ -58,12 +57,7 @@ def test_admin_force_lock_and_unlock_override():
 
 def test_csv_export_endpoint():
     # Obtain Admin Bearer Token
-    start_resp = start_session(client, json={
-        "user_id": "CSVAdminTest",
-        "demo_mode": True,
-        "admin_pin": settings.ADMIN_PIN
-    })
-    access_token = start_resp.json()["access_token"]
+    access_token = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN}).json()["access_token"]
 
     headers = {
         "X-Admin-PIN": settings.ADMIN_PIN,

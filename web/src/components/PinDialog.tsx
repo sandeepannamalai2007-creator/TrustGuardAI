@@ -10,7 +10,7 @@ interface Props {
   danger?: boolean;
   onConfirm: (adminPin: string) => Promise<unknown>;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (result?: unknown) => void;
 }
 
 /**
@@ -43,8 +43,8 @@ export function PinDialog({ title, description, confirmLabel, danger, onConfirm,
     setBusy(true);
     setError(undefined);
     try {
-      await onConfirm(pin);
-      onDone();
+      const result = await onConfirm(pin);
+      onDone(result);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
       setError(status === 403 ? "That PIN is wrong. The attempt is recorded in the audit log." : (err as Error).message);

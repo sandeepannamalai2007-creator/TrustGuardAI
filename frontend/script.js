@@ -60,14 +60,29 @@ initTheme();
 initBgRain();
 initKinematicsCanvas();
 initSpotlightGlow();
+function onStepUpRecovered() {
+    lastSecurityState = "NORMAL";
+    takePendingKeys();
+}
+
+function isStepUpModalOpen() {
+    const modal = document.getElementById("stepUpModal");
+    return Boolean(modal && modal.style.display === "flex");
+}
+
 initCapture(logTelemetry);
-initStepUpModal(getSessionId, getAccessToken, () => lockWorkstation());
+initStepUpModal(getSessionId, getAccessToken, () => lockWorkstation(), onStepUpRecovered);
 initAccountUI(
     () => { const b = document.getElementById("startBtn"); if (b && !b.disabled) b.click(); },
     () => { if (!sessionId) setStatus(true, "Ready to sign in"); },
 );
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
-initPhraseStepUp(getSessionId, getAccessToken, () => hideStepUpModal(), () => { hideStepUpModal(); lockWorkstation(); });
+initPhraseStepUp(
+    getSessionId,
+    getAccessToken,
+    () => { hideStepUpModal(); onStepUpRecovered(); },
+    () => { hideStepUpModal(); lockWorkstation(); },
+);
 
 
 // -----------------------------------------------------------------------
@@ -115,6 +130,11 @@ async function startSession() {
         if (endBtn) endBtn.disabled = false;
 
         if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
+        if (data.security_state && data.security_state !== "NORMAL") {
+            lastSecurityState = data.security_state;
+            logTelemetry(`[SECURITY STATE] Resumed session in state: ${data.security_state}`, "warning");
+            if (data.step_up_required) showStepUpModal();
+        }
         phraseEnrollment.refresh();
         return true;
     } catch (error) {
@@ -135,6 +155,7 @@ async function startSession() {
 
 async function sendFeatures() {
     pruneOldFeatures();
+    if (isStepUpModalOpen()) return;
 
     if (!sessionId) {
         setStatus(false);
@@ -193,6 +214,25 @@ async function sendFeatures() {
             totalCharacters, activeTypingTime, sessionStart, average, standardDeviation);
     } catch (error) {
         console.error("sendFeatures failed:", error);
+        if (error.status === 423) {
+            logTelemetry("Workstation locked: " + error.message, "danger");
+            lockWorkstation();
+            return;
+        }
+        if (error.status === 401 || error.status === 404) {
+            setStatus(false, "Session expired — please sign in again.");
+            logTelemetry("Session ended: " + error.message, "danger");
+            if (uploadInterval) { clearInterval(uploadInterval); uploadInterval = null; }
+            sessionId = null;
+            accessToken = null;
+            if (startBtn) startBtn.disabled = false;
+            if (endBtn) endBtn.disabled = true;
+            return;
+        }
+        if (error.status && error.status >= 400 && error.status < 500) {
+            logTelemetry(`Window rejected (${error.status}): ${error.message}`, "warning");
+            return;
+        }
         setStatus(false, "⚠ Lost link to authentication node — retrying...");
         logTelemetry("Link timeout. Connection interrupted.", "danger");
         sessionId = null;
@@ -424,10 +464,10 @@ if (simRandBtn) simRandBtn.addEventListener("click", () => setThreatMode("attack
 window.addEventListener("DOMContentLoaded", () => {
     const loader = document.getElementById("appLoader");
     const wrapper = document.getElementById("dashboardWrapper");
-    setTimeout(() => {
-        if (loader) loader.classList.add("loader-fade-out");
-        if (wrapper) wrapper.classList.add("dashboard-visible");
-        setTimeout(() => { if (loader?.parentNode) loader.parentNode.removeChild(loader); }, 800);
-        logTelemetry("Workstation initialized. Zero-trust continuous monitoring offline. Click 'Start Session' to begin.", "system");
-    }, 3000);
+    if (loader) {
+        loader.classList.add("loader-fade-out");
+        setTimeout(() => { if (loader.parentNode) loader.parentNode.removeChild(loader); }, 400);
+    }
+    if (wrapper) wrapper.classList.add("dashboard-visible");
+    logTelemetry("Workstation initialized. Zero-trust continuous monitoring offline. Click 'Start Session' to begin.", "system");
 });

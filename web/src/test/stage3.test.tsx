@@ -200,6 +200,8 @@ describe("settings", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save policy" }));
     expect(await screen.findByText(/Policy saved/)).toBeInTheDocument();
     expect(saved).toEqual({ admin_pin: "1234", escalation_windows: 2 });
+    expect(screen.getByText("No changes")).toBeInTheDocument();
+    expect(field).toHaveValue(2);
   });
 
   it("blocks values outside the allowed range", async () => {

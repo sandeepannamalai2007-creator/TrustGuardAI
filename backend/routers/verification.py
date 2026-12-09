@@ -72,14 +72,23 @@ def verify_step_up(
         # Repeated wrong answers lock the workstation instead of allowing unlimited guessing.
         failures = session.get("step_up_failures", 0) + 1
         session["step_up_failures"] = failures
+        lock_explanations = None
         if failures >= get_policy(db).max_step_up_failures:
             session["security_state"] = "LOCKED"
             crud.lock_for_review(db, session["user_id"], f"{failures} failed step-up attempts")
-            details += f" Locked after {failures} failed step-up attempts."
+            metrics_collector.record_session_lock()
+            lock_msg = f"Locked after {failures} failed step-up attempts."
+            lock_explanations = [lock_msg]
+            details += f" {lock_msg}"
             http_detail = "Too many failed step-up attempts. Workstation locked; an administrator must unlock it."
             status_code = 423
         save_session(payload.session_id, session)
-        crud.touch_exam_session(db, session.get("exam_session_id"), state=session["security_state"])
+        crud.touch_exam_session(
+            db,
+            session.get("exam_session_id"),
+            state=session["security_state"],
+            explanations=lock_explanations,
+        )
         record_audit_event(db=db, actor=actor, action="step_up_failure", target=payload.session_id,
                            result="FAILURE", details=details, ip_address=ip)
         metrics_collector.record_step_up_failure()
@@ -109,10 +118,25 @@ def verify_step_up(
     else:
         raise HTTPException(status_code=422, detail="Provide either phrase_attempt or pin")
 
-    session.update(security_state="NORMAL", low_trust_count=0, high_trust_count=0,
-                   step_up_completed=True, step_up_failures=0)
+    session.update(
+        security_state="NORMAL",
+        low_trust_count=0,
+        high_trust_count=0,
+        step_up_completed=True,
+        step_up_failures=0,
+        last_trust_score=100.0,
+    )
+    session.pop("dwell_buffer", None)
+    session.pop("flight_buffer", None)
     save_session(payload.session_id, session)
-    crud.touch_exam_session(db, session.get("exam_session_id"), state="NORMAL", low_windows=0)
+    crud.touch_exam_session(
+        db,
+        session.get("exam_session_id"),
+        state="NORMAL",
+        trust=100.0,
+        low_windows=0,
+        explanations=[f"Step-up verified via {method}."],
+    )
     record_audit_event(db=db, actor=actor, action="step_up_success", target=payload.session_id, result="SUCCESS",
                        details=f"Step-Up re-authentication succeeded via {method}. Workstation restored to NORMAL.",
                        ip_address=ip)

@@ -182,16 +182,39 @@ def update_behavior_profile(
 
 
 
-def create_exam_session(db: Session, student_id: int, session_uuid: str | None = None,
-                        user_agent: str | None = None):
-    session = ExamSession(student_id=student_id, session_uuid=session_uuid,
-                          user_agent=(user_agent or "")[:200] or None, last_seen_at=_utcnow())
+def create_exam_session(
+    db: Session,
+    student_id: int,
+    session_uuid: str | None = None,
+    user_agent: str | None = None,
+    *,
+    security_state: str = "NORMAL",
+    low_windows: int = 0,
+):
+    session = ExamSession(
+        student_id=student_id,
+        session_uuid=session_uuid,
+        user_agent=(user_agent or "")[:200] or None,
+        last_seen_at=_utcnow(),
+        security_state=security_state,
+        low_windows=int(low_windows),
+    )
 
     db.add(session)
     db.commit()
     db.refresh(session)
 
     return session
+
+
+def latest_exam_session(db: Session, student_id: int) -> ExamSession | None:
+    """Return the most recently active exam session for this student, if any."""
+    return (
+        db.query(ExamSession)
+        .filter(ExamSession.student_id == student_id)
+        .order_by(ExamSession.last_seen_at.desc(), ExamSession.id.desc())
+        .first()
+    )
 
 
 def touch_exam_session(db: Session, exam_session_id: int | None, *, state: str | None = None,

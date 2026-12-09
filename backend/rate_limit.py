@@ -1,4 +1,5 @@
 """Rate limiting keyed on client IP + authenticated identity."""
+import ipaddress
 import logging
 
 from auth import decode_access_token
@@ -9,14 +10,31 @@ from slowapi import Limiter
 logger = logging.getLogger(__name__)
 
 
+def _is_trusted_proxy(socket_ip: str) -> bool:
+    """Return True if socket_ip matches any literal entry or CIDR range in TRUSTED_PROXIES."""
+    if "*" in settings.TRUSTED_PROXIES or socket_ip in settings.TRUSTED_PROXIES:
+        return True
+    try:
+        addr = ipaddress.ip_address(socket_ip)
+    except ValueError:
+        return False
+    for entry in settings.TRUSTED_PROXIES:
+        try:
+            if addr in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_identifier_and_ip(request: Request) -> str:
     """Rate-limit key: client IP plus the user/session from the bearer token.
 
     Forwarded headers (X-Forwarded-For / X-Real-IP) are only trusted when the
-    socket peer is listed in settings.TRUSTED_PROXIES, so clients can't spoof IPs.
+    socket peer matches settings.TRUSTED_PROXIES, so clients can't spoof IPs.
     """
     socket_ip = request.client.host if request.client else "127.0.0.1"
-    if "*" in settings.TRUSTED_PROXIES or socket_ip in settings.TRUSTED_PROXIES:
+    if _is_trusted_proxy(socket_ip):
         client_ip = (
             request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
             or request.headers.get("X-Real-IP", "").strip()

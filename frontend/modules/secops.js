@@ -25,7 +25,7 @@ export function hideStepUpModal() {
     if (modal) modal.style.display = "none";
 }
 
-export function initStepUpModal(getSessionId, getAccessToken, onLocked = () => {}) {
+export function initStepUpModal(getSessionId, getAccessToken, onLocked = () => {}, onSuccess = () => {}) {
     const verifyStepUpBtn = document.getElementById("verifyStepUpBtn");
     const stepUpPinInput = document.getElementById("stepUpPinInput");
     const stepUpErrorMsg = document.getElementById("stepUpErrorMsg");
@@ -46,6 +46,7 @@ export function initStepUpModal(getSessionId, getAccessToken, onLocked = () => {
             if (stepUpErrorMsg) stepUpErrorMsg.textContent = "";
             logTelemetry("[STEP-UP AUTH] Re-authentication successful! Trust state restored.", "success");
             updateLiveStatus("Step-Up verification successful. Normal security status restored.");
+            onSuccess();
         } catch (error) {
             if (stepUpErrorMsg) stepUpErrorMsg.textContent = "❌ " + error.message;
             logTelemetry("Step-Up verification failed: " + error.message, "danger");

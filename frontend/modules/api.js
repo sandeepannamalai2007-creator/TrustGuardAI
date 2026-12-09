@@ -85,10 +85,7 @@ export async function apiSendFeatures(featureVector, accessToken) {
         body: JSON.stringify(featureVector)
     }, 10000);
 
-    if (!response.ok) {
-        throw new Error("Server responded with " + response.status);
-    }
-    return response.json();
+    return jsonOrThrow(response, "Server responded with " + response.status);
 }
 
 /**

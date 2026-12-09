@@ -6,6 +6,7 @@ export interface PollState<T> {
   loading: boolean;          // true only until the first answer
   updatedAt: Date | undefined;
   refresh: () => void;
+  setData: (next: T) => void;
 }
 
 /**
@@ -54,5 +55,5 @@ export function usePoll<T>(fetcher: (signal: AbortSignal) => Promise<T>, interva
     };
   }, [intervalMs, tick, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { data, error, loading, updatedAt, refresh };
+  return { data, error, loading, updatedAt, refresh, setData };
 }
