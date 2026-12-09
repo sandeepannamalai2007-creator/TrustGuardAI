@@ -42,7 +42,6 @@ class StartSessionRequest(BaseModel):
     user_id: str = Field(..., min_length=2, max_length=50)
     password: str = Field(..., min_length=1, max_length=128)
     demo_mode: bool = True
-    admin_pin: str | None = None
 
 
 class StartSessionResponse(BaseModel):
@@ -52,6 +51,8 @@ class StartSessionResponse(BaseModel):
     access_token: str | None = None
     token_type: str = "bearer"
     window_nonce: str | None = None
+    security_state: str = "NORMAL"
+    step_up_required: bool = False
 
 
 class AdminLoginRequest(BaseModel):

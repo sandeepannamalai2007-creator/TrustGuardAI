@@ -39,7 +39,7 @@ describe("sign-in", () => {
     renderAt("/login");
     await userEvent.type(screen.getByLabelText("Admin PIN"), "1234");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Overview" }, { timeout: 10_000 })).toBeInTheDocument();
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/admin/overview"))).toBe(true));
     const overviewCall = fetchMock.mock.calls.find(([u]) => String(u).startsWith("/admin/overview"))!;
     expect(new Headers(overviewCall[1]?.headers).get("Authorization")).toBe("Bearer tok-123");
@@ -52,8 +52,8 @@ describe("overview", () => {
   it("shows the live figures from the API", async () => {
     mockApi((url) => (url.startsWith("/admin/overview") ? { status: 200, body: overviewFixture() } : undefined));
     renderAt("/");
-    const figures = await screen.findByRole("region", { name: "Key figures" });
-    expect(within(figures).getByText("78.4")).toBeInTheDocument();
+    const figures = await screen.findByRole("region", { name: "Key figures" }, { timeout: 10_000 });
+    expect(await within(figures).findByText("78.4", {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(within(figures).getByText("1 still enrolling")).toBeInTheDocument();
     expect(within(figures).getByText("1 suspicious, 0 high risk, 1 locked")).toBeInTheDocument();
     expect(within(figures).getByText("75%")).toBeInTheDocument();

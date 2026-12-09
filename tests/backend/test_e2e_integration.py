@@ -7,17 +7,16 @@ client = TestClient(app)
 def test_e2e_full_session_flow():
     """
     End-to-End Integration Test:
-    1. Start an admin session (/session/start) & get JWT Bearer token
+    1. Start a monitored student session (/session/start) & get JWT Bearer token
     2. Post biometric features (/session/features) with Bearer token header
     3. Verify unauthenticated call to /session/features is rejected with 401
-    4. Fetch security audit history (/session/history) with Admin JWT + Admin PIN header
-    5. Trigger step-up verification (/session/step-up/verify) with JWT + PIN
+    4. Authenticate as admin (/admin/login) and fetch security audit history (/session/history)
+    5. Trigger step-up verification (/session/step-up/verify) with student JWT + PIN
     """
-    # Step 1: Start Session with Admin PIN to obtain Admin-scoped JWT
+    # Step 1: Start Session as student
     start_resp = start_session(client, json={
         "user_id": "IntegrationStudent",
         "demo_mode": True,
-        "admin_pin": settings.ADMIN_PIN
     })
     assert start_resp.status_code == 200
     start_data = start_resp.json()
@@ -43,9 +42,11 @@ def test_e2e_full_session_flow():
     assert unauth_resp.status_code == 401
 
     # Step 4: Verify Admin Audit Ledger (GET /session/history with Admin JWT + Admin PIN)
+    admin_login = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN})
+    assert admin_login.status_code == 200
     admin_headers = {
         "X-Admin-PIN": settings.ADMIN_PIN,
-        "Authorization": f"Bearer {access_token}"
+        "Authorization": f"Bearer {admin_login.json()['access_token']}",
     }
     history_resp = client.get("/session/history", headers=admin_headers)
     assert history_resp.status_code == 200

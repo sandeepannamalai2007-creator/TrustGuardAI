@@ -167,7 +167,7 @@ def overview(
         trust_trend=trend,
         recent_events=[_event(e) for e in db.query(AuditLog).order_by(AuditLog.id.desc()).limit(8)],
         audit_entries=db.query(func.count(AuditLog.id)).scalar(),
-        session_store="redis" if session_manager.redis_client is not None else "sqlite",
+        session_store="redis" if session_manager.REDIS_CONNECTED else "sqlite",
     )
 
 

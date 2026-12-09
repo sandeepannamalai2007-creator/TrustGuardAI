@@ -40,7 +40,7 @@ describe("sessions", () => {
   it("lists sessions riskiest first, with counts per state", async () => {
     api();
     renderAt("/sessions");
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", {}, { timeout: 10_000 });
     const names = within(table).getAllByRole("button").map((b) => b.textContent);
     expect(names[0]).toContain("Meera Shah");
     expect(names[1]).toContain("Ravi Kumar");

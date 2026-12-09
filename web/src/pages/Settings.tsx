@@ -199,11 +199,12 @@ function PolicyPanel() {
           confirmLabel="Save policy"
           onConfirm={(pin) => api.updatePolicy(changes, pin)}
           onClose={() => setConfirming(false)}
-          onDone={() => {
+          onDone={(saved) => {
+            const next = saved as Policy;
             setConfirming(false);
-            setDraft(undefined); // reload from the server
+            policy.setData(next);
+            setDraft(next);
             setNotice("Policy saved. It applies from the next window, step-up or sign-in.");
-            policy.refresh();
           }}
         />
       )}

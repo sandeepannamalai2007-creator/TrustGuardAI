@@ -82,3 +82,17 @@ test('takePendingKeys() returns raw key timings oldest first, then empties', asy
     assert.equal(keys.some(k => 'key' in k), false, 'no key identity is sent');
     assert.deepEqual(takePendingKeys(), []);
 });
+
+test('apiSendFeatures() propagates HTTP status and server detail on error', async () => {
+    const { apiSendFeatures } = await import('./modules/api.js');
+    global.fetch = async () => ({
+        ok: false,
+        status: 423,
+        json: async () => ({ detail: 'Workstation locked' }),
+    });
+
+    await assert.rejects(
+        async () => apiSendFeatures({ session_id: 's1', keys: [] }, 'tok'),
+        (err) => err.status === 423 && err.message === 'Workstation locked',
+    );
+});

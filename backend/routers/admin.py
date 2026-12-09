@@ -113,12 +113,26 @@ def override_unlock(
     session = get_session(payload.session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Invalid Session ID")
-    session.update(security_state="NORMAL", low_trust_count=0, high_trust_count=0,
-                   step_up_completed=True, step_up_failures=0)
+    session.update(
+        security_state="NORMAL",
+        low_trust_count=0,
+        high_trust_count=0,
+        step_up_completed=True,
+        step_up_failures=0,
+        last_trust_score=100.0,
+    )
+    session.pop("dwell_buffer", None)
+    session.pop("flight_buffer", None)
     save_session(payload.session_id, session)
     crud.clear_review_lock(db, session["user_id"])
-    crud.touch_exam_session(db, session.get("exam_session_id"), state="NORMAL", low_windows=0,
-                            explanations=["Unlocked by an administrator."])
+    crud.touch_exam_session(
+        db,
+        session.get("exam_session_id"),
+        state="NORMAL",
+        trust=100.0,
+        low_windows=0,
+        explanations=["Unlocked by an administrator."],
+    )
 
     record_audit_event(db=db, actor=actor, action="session_unlock", target=payload.session_id, result="SUCCESS",
                        details="Session emergency unlock granted by administrator.", ip_address=ip)
@@ -170,6 +184,12 @@ def update_security_policy(
     return policy_response(db)
 
 
+def _csv_cell(value) -> str:
+    """Neutralise spreadsheet formulas: a cell starting with = + - @ is shown as text."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
 @router.get("/session/export/csv")
 @limiter.limit(settings.RATE_LIMIT_EXPORT)
 def export_csv_report(
@@ -186,22 +206,27 @@ def export_csv_report(
     record_audit_event(db=db, actor=actor, action="export_generated", target="audit_report.csv", result="SUCCESS",
                        details=f"Exported {len(logs)} audit log records.", ip_address=ip)
 
-    lines = ["Timestamp,Student_ID,Session_ID,Trust_Score,Decision_Score,Avg_Dwell_ms,Avg_Flight_ms,Typing_Speed_cps"]
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["Timestamp", "Student_ID", "Session_ID", "Trust_Score", "Decision_Score",
+                     "Avg_Dwell_ms", "Avg_Flight_ms", "Typing_Speed_cps"])
     for log, student_id in logs:
         ts = log.timestamp.isoformat() if log.timestamp else ""
-        lines.append(f"{ts},{student_id},{log.session_id},{log.trust_score:.1f},{log.decision_score:.3f},"
-                     f"{log.avg_dwell:.2f},{log.avg_flight:.2f},{log.typing_speed:.2f}")
+        writer.writerow([
+            ts,
+            _csv_cell(student_id),
+            _csv_cell(log.session_id),
+            f"{log.trust_score:.1f}",
+            f"{log.decision_score:.3f}",
+            f"{log.avg_dwell:.2f}",
+            f"{log.avg_flight:.2f}",
+            f"{log.typing_speed:.2f}",
+        ])
     return Response(
-        content="\n".join(lines),
+        content=out.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="trustguard_audit_report.csv"'},
     )
-
-
-def _csv_cell(value) -> str:
-    """Neutralise spreadsheet formulas: a cell starting with = + - @ is shown as text."""
-    text = "" if value is None else str(value)
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 @router.get("/admin/audit/export")

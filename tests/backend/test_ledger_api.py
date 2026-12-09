@@ -1,5 +1,4 @@
 from config import settings
-from testing_utils import start_session
 
 
 def test_secure_ledger_api(client):
@@ -8,13 +7,9 @@ def test_secure_ledger_api(client):
     assert r.status_code == 401
 
     # Obtain Admin Bearer Token
-    start_resp = start_session(client, json={
-        "user_id": "LedgerAdminTest",
-        "demo_mode": True,
-        "admin_pin": settings.ADMIN_PIN
-    })
-    assert start_resp.status_code == 200
-    token = start_resp.json()["access_token"]
+    login_resp = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN})
+    assert login_resp.status_code == 200
+    token = login_resp.json()["access_token"]
 
     # 2. Valid Admin JWT but Incorrect Admin PIN -> 403 Forbidden
     headers_bad_pin = {
