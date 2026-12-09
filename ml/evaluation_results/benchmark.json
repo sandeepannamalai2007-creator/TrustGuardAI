@@ -147,6 +147,17 @@
         "far_percent": 7.6,
         "frr_percent": 15.8
       }
-    ]
+    ],
+    "window_adaptive_threshold": {
+      "enrollment_samples": 200,
+      "fixed_50": {
+        "far_percent": 64.3,
+        "frr_percent": 0.5
+      },
+      "adaptive": {
+        "far_percent": 66.1,
+        "frr_percent": 0.4
+      }
+    }
   }
 }

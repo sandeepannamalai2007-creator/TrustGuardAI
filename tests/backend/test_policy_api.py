@@ -22,7 +22,7 @@ def _set(client, admin, **changes):
 
 def test_defaults_match_the_shipped_behaviour(client, admin):
     p = client.get("/admin/policy", headers=admin).json()
-    assert p["accept_threshold"] == 50 and p["adaptive_threshold"] is True
+    assert p["accept_threshold"] == 50 and p["adaptive_threshold"] is False
     assert (p["escalation_windows"], p["deescalation_windows"], p["max_step_up_failures"]) == (3, 2, 5)
     assert (p["max_failed_logins"], p["login_lockout_minutes"], p["session_timeout_minutes"]) == (5, 15, 60)
     assert p["updated_by"] is None

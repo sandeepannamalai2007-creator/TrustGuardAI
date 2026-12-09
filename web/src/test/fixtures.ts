@@ -107,6 +107,6 @@ export function threatOf(s: SessionSummary, severity: Threat["severity"]): Threa
 
 /** Answers shared by every signed-in page: the policy and the sidebar's threat badge. */
 export function common(url: string) {
-  if (url === "/admin/policy") return { status: 200, body: { accept_threshold: 50, adaptive_threshold: true, escalation_windows: 3, deescalation_windows: 2, max_step_up_failures: 5 } };
+  if (url === "/admin/policy") return { status: 200, body: { accept_threshold: 50, adaptive_threshold: false, escalation_windows: 3, deescalation_windows: 2, max_step_up_failures: 5 } };
   return undefined;
 }

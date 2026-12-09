@@ -171,7 +171,7 @@ function PolicyPanel() {
             <SettingRow
               id="f-adaptive"
               label="Per-student adjustment"
-              help="Shifts the threshold up to 15 points per student, stricter for very steady typists. Not evaluated on the benchmark; on by default to keep existing behaviour."
+              help="Shifts the threshold up to 15 points per student, stricter for very steady typists. Off by default: the CMU benchmark shows it raises window false accepts (66.1% vs 64.3%) with almost unchanged false rejects."
               changed={"adaptive_threshold" in changes}
             >
               <input id="f-adaptive" type="checkbox" checked={draft.adaptive_threshold} onChange={(e) => set("adaptive_threshold", e.target.checked)} className="size-5 accent-[#6E9BFF]" />

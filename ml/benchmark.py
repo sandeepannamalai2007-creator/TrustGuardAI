@@ -134,6 +134,30 @@ def adaptive_phrase(b: Bench, extra: int, n_enroll: int = 15, cap: int = 60, thr
     }
 
 
+def adaptive_window(b: Bench, n_enroll: int = 200) -> dict:
+    """Evaluate profile_matcher.compute_adaptive_threshold on 7D CMU windows (held-out subjects 26-51)."""
+    far_fixed, frr_fixed, far_ad, frr_ad = [], [], [], []
+    for s in b.subjects[25:]:
+        enroll, genuine, impostor = b.split(b.window, s, n_enroll)
+        t = verifier.fit(enroll, margin=verifier.WINDOW_MARGIN)
+        std_dwell = float(np.std(enroll[:, 0])) / 20.0
+        std_flight = float(np.std(enroll[:, 2])) / 40.0
+        std_speed = (float(np.std(enroll[:, 4])) / 1.5) if len(enroll) >= 3 else 0.5
+        instability = (std_dwell + std_flight + std_speed + 0.5) / 4.0
+        ad_t = round(max(35.0, min(65.0, 60.0 - 15.0 * min(instability, 1.5))), 1)
+        g_scores = verifier.similarity_many(t, genuine)
+        i_scores = verifier.similarity_many(t, impostor)
+        frr_fixed.append(np.mean(g_scores < 50.0))
+        far_fixed.append(np.mean(i_scores >= 50.0))
+        frr_ad.append(np.mean(g_scores < ad_t))
+        far_ad.append(np.mean(i_scores >= ad_t))
+    return {
+        "enrollment_samples": n_enroll,
+        "fixed_50": {"far_percent": round(100 * float(np.mean(far_fixed)), 1), "frr_percent": round(100 * float(np.mean(frr_fixed)), 1)},
+        "adaptive": {"far_percent": round(100 * float(np.mean(far_ad)), 1), "frr_percent": round(100 * float(np.mean(frr_ad)), 1)},
+    }
+
+
 def scaled_manhattan(enroll):
     t = verifier.fit(enroll)
     return lambda X: verifier.similarity_many(t, X)
@@ -203,6 +227,10 @@ def main():
         "window": [b.operating_point(b.window, n, verifier.WINDOW_MARGIN) for n in (10, 15, 20, 50, 200)],
     }
     operating["phrase_adaptive"] = [adaptive_phrase(b, extra) for extra in (0, 20, 50, 185)]
+    operating["window_adaptive_threshold"] = adaptive_window(b, 200)
+    wat = operating["window_adaptive_threshold"]
+    print(f"window adaptive threshold (n=200): fixed50 FAR {wat['fixed_50']['far_percent']}% FRR {wat['fixed_50']['frr_percent']}% | "
+          f"adaptive FAR {wat['adaptive']['far_percent']}% FRR {wat['adaptive']['frr_percent']}%")
     for r in operating["phrase_adaptive"]:
         print(f"adaptive phrase, 15 enroll + {r['later_attempts']:>3} attempts: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
     for kind, rows in list(operating.items())[:2]:

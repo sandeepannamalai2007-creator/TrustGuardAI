@@ -10,13 +10,13 @@ TrustGuard AI enforces a strict separation between end-user biometric re-authent
 
 | Role / Feature | Credential | Environment Variable | Default (Dev) | Description |
 |---|---|---|---|---|
-| **Sign-in** | User ID + password (scrypt hash per user) | — | — | `/auth/register` creates the account; `/session/start` checks the password with a generic error and equal timing for unknown users; 5 wrong passwords lock the account for 15 minutes |
-| **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start`, required in `Authorization` header for `/session/features` |
-| **Step-Up Challenge** | Typing-signature phrase, or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; 5 failed attempts lock the session |
-| **Admin Controls & Audit** | Admin Security PIN | `TRUSTGUARD_ADMIN_PIN` | `1234` | Confirms proctor-console actions: lock/unlock, account unlock, policy changes and audit CSV export |
+| **Sign-in** | User ID + password (scrypt hash per user) | — | — | `/auth/register` creates the account; `/session/start` checks the password with a generic error and equal timing for unknown users, and always issues `role="user"` |
+| **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start` (lifetime `policy.session_timeout_minutes`), required in `Authorization` header for `/session/features` |
+| **Step-Up Challenge** | Typing-signature phrase, or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; `max_step_up_failures` (default 5) failed attempts lock the session and account |
+| **Admin Controls & Audit** | Admin Security PIN + Admin JWT (`POST /admin/login`) | `TRUSTGUARD_ADMIN_PIN` | `1234` | `POST /admin/login` exchanges the PIN for an admin JWT (locked for `login_lockout_minutes` after `max_failed_logins` wrong guesses); sensitive endpoints also verify the PIN and audit-log failures |
 
 ### Startup Security Warnings
-On application startup, FastAPI evaluates environment variables and outputs a `CRITICAL` security audit log if production deployments rely on insecure defaults:
+On application startup, FastAPI evaluates environment variables and outputs a `CRITICAL` security audit log if development deployments rely on defaults (production refuses to start without valid secrets and Postgres/Redis configuration):
 ```
 [SECURITY WARNING] TRUSTGUARD_ADMIN_PIN is using default '1234'. Set this env var before production deployment.
 [SECURITY WARNING] TRUSTGUARD_JWT_SECRET is using default key. Set this env var before production deployment.
@@ -26,14 +26,15 @@ On application startup, FastAPI evaluates environment variables and outputs a `C
 
 ## 🛡️ 2. Security State Machine & Hysteresis
 
-To prevent security state flapping on temporary noise or typing pauses, TrustGuard AI enforces state transitions through a 4-tier state machine with hysteresis:
+To prevent security state flapping on temporary noise or typing pauses, TrustGuard AI enforces state transitions through a 4-tier state machine with hysteresis (configurable via `PUT /admin/policy`):
 
 $$\text{NORMAL} \xrightarrow{\text{3 consecutive scores } < 50} \text{SUSPICIOUS} \xrightarrow{\text{3 consecutive scores } < 50} \text{HIGH\_RISK} \xrightarrow{\text{3 consecutive scores } < 50} \text{LOCKED}$$
 
 - **De-escalation**: Requires **2 consecutive scores $\ge 50$** to step down one risk level.
 - **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$) or manual admin override trigger immediate transition to **`LOCKED`**. The bot check also runs during enrollment, so a script can never become a user's baseline.
-- **Locks stick to the account**: reaching `LOCKED` by any route also sets `students.review_locked_at`. Signing in again returns `423` instead of a fresh `NORMAL` session, until an admin clears it with `POST /admin/accounts/unlock` (or unlocks the session). The `423` is returned only after the password is verified, so it doesn't reveal which accounts exist.
-- **Step-Up Invalidation**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`, forcing a fresh PIN verification challenge.
+- **Risk carryover across re-login**: Signing out or refreshing while in `SUSPICIOUS` or `HIGH_RISK` carries the unresolved state and low-window streak into the next `/session/start` within `session_timeout_minutes` until cleared by step-up or admin unlock.
+- **Locks stick to the account**: reaching `LOCKED` by any route also sets `students.review_locked_at`. Signing in again returns `423` instead of a fresh `NORMAL` session, until an admin clears it with `POST /admin/accounts/unlock` or `POST /session/override/unlock`. The `423` is returned only after the password is verified, so it doesn't reveal which accounts exist.
+- **Step-Up Invalidation & Buffer Reset**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`. Passing step-up (or an admin unlock) clears buffered `dwell_buffer` / `flight_buffer` samples so prior impostor timings cannot taint the next window.
 
 ---
 
@@ -41,7 +42,7 @@ $$\text{NORMAL} \xrightarrow{\text{3 consecutive scores } < 50} \text{SUSPICIOUS
 
 Keystroke baseline profiles in the database are defended by two complementary security rules:
 
-1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 50%`. Anomalous or intruder typing sequences are rejected from entering baseline calculations.
+1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 50%` (and only in `NORMAL` state after sustained good windows). Anomalous or intruder typing sequences are rejected from entering baseline calculations.
 2. **Step-Clipped Parameter Drift**: Adjustments to baseline feature means (dwell time, flight time, typing speed, mouse velocity) are capped to a maximum change delta of **$\pm 10\%$ per update** via `cap_change()` in `backend/crud.py`.
 
 ---
@@ -60,31 +61,37 @@ Now (`backend/timing_window.py`):
 
 ---
 
-## ⚡ 4. Rate Limiting & HTTPS Enforcement
+## ⚡ 4. Rate Limiting, Proxy Trust & HTTPS Enforcement
 
-- **Rate Limiting (`slowapi`)**:
-  - `POST /session/start`: **30 requests / minute** per IP
-  - `GET /session/history`: **5 requests / minute** per IP
-- **HTTPS Enforcement**: `HTTPSRedirectMiddleware` is wired into `backend/main.py` and activated by setting `ENABLE_HTTPS_REDIRECT=True` in `config.py` or `.env`.
+- **Rate Limiting (`slowapi`, `backend/config.py`)**:
+  - `POST /session/start`: **15 requests / minute** (`RATE_LIMIT_START`)
+  - `POST /auth/register`, `POST /admin/login`, `POST /session/step-up/verify`, `POST /biometrics/phrase/enroll`: **5 requests / minute** (`RATE_LIMIT_AUTH`, plus DB-backed failed-attempt lockouts)
+  - `GET /session/history`: **10 requests / minute** (`RATE_LIMIT_HISTORY`)
+  - `POST /session/override/*`, `POST /admin/accounts/unlock`, `PUT /admin/policy`, `POST /admin/maintenance/prune`: **10 requests / minute** (`RATE_LIMIT_ADMIN_OVERRIDE`)
+  - `GET /session/export/csv`, `GET /admin/audit/export`: **5 requests / minute** (`RATE_LIMIT_EXPORT`, both formula-neutralized with `_csv_cell`)
+- **Proxy Header Filtering (`backend/rate_limit.py`)**: `X-Forwarded-For` / `X-Real-IP` are honored only when the socket peer matches `TRUSTED_PROXIES` (supporting exact IPs, CIDR subnets, or `*`).
+- **HTTPS Enforcement**: `HTTPSRedirectMiddleware` is wired into `backend/main.py` and activated by setting `ENABLE_HTTPS_REDIRECT=True` in `.env` (or `ALLOW_INSECURE_HTTP=true` behind a TLS-terminating reverse proxy in Docker).
 
 ---
 
 ## 💾 5. Session Store Eviction & Fallback
 
-Session state is managed via `SessionManager`:
-- **Primary Store**: Redis on `localhost:6379` with automatic TTL eviction (1 hour / 3600s).
-- **SQLite Fallback**: If Redis is unreachable, the system gracefully falls back to `backend/sessions.db` with timestamp-based expiry filtering.
+Session state is managed via `backend/session_manager.py`:
+- **Primary Store**: Redis (`REDIS_HOST:REDIS_PORT`, TLS/auth via `config.py`) with per-session TTL eviction honoring `policy.session_timeout_minutes` (default 3600s).
+- **Production Fail-Closed**: When `TRUSTGUARD_ENV=production` and Redis errors mid-request, errors propagate to `main.py`'s `redis_exception_handler` and return HTTP `503`.
+- **Non-Production Fallback**: When Redis is unavailable in development/test, `session_manager` lazily initializes `sessions.db` (SQLite) with timestamp-based expiry filtering and retention pruning.
 
 ---
 
-## 📊 6. Biometric Benchmarks & Performance Latency
+## 📊 6. Biometric Benchmarks (`ml/benchmark.py`)
 
-| Benchmark / Metric | Evaluated Value | Context |
-|---|---|---|
-| **False Acceptance Rate (FAR)** | **`0.00%`** | 0 synthetic bot attacks accepted |
-| **False Rejection Rate (FRR)** | **`2.09%`** | Evaluated on 21,400 CMU keystroke samples |
-| **ML Inference Latency** | **`42.08 ms`** | `predict_trust_score()` execution time |
-| **Feature Telemetry Roundtrip** | **`133.52 ms`** | Complete HTTP `/session/features` roundtrip (p95: 142.51ms) |
+All current metrics are reproduced directly from the 51-subject CMU `DSL-StrongPasswordData` benchmark in [`ml/benchmark.py`](ml/benchmark.py) and [`docs/ML_EVALUATION.md`](docs/ML_EVALUATION.md):
+
+| Evaluator | Feature Set | Result | Notes |
+|---|---|---:|---|
+| **Per-user scaled Manhattan (step-up phrase)** | 31D raw key-pair timings | **9.5% EER**, **0.954 AUC** | Matches Killourhy & Maxion (2009); adaptive template reaches **20.4% FAR / 19.6% FRR** after 50 accepted attempts |
+| **Per-user scaled Manhattan (continuous check)** | 7D window features | **22.8% EER**, **0.840 AUC** | Lenient passive detector (**64.3% FAR / 0.5% FRR** at threshold 50 with `n=200` enroll; `adaptive_threshold` defaults off) |
+| **Previous global Isolation Forest** | 7D window features | **47.5% EER**, **0.545 AUC** | Retained on dashboard as plausibility telemetry only |
 
 ---
 

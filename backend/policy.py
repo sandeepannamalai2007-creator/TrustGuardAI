@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 class Policy:
     # Continuous verification
     accept_threshold: float = 50.0       # a window scoring below this counts as low trust
-    adaptive_threshold: bool = True      # shift the threshold +/-15 per student by typing stability
+    adaptive_threshold: bool = False     # off by default; shifts threshold +/-15 per student by stability
     escalation_windows: int = 3          # low windows in a row to move up one state
     deescalation_windows: int = 2        # good windows in a row to move down one state
     max_step_up_failures: int = 5        # failed step-ups before the session locks

@@ -10,11 +10,12 @@ import session_manager
 from audit_service import record_audit_event, verify_audit_log_chain
 from auth import decode_access_token
 from config import settings
+from database import Base
 from db_models import ExamSession, Student, TrustLog
-from fastapi.testclient import TestClient
 from main import app
 from metrics import metrics_collector
 from rate_limit import get_identifier_and_ip
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from testing_utils import TEST_PASSWORD, TEST_PIN, Typist, register, start_session
 
@@ -55,22 +56,22 @@ def test_trusted_proxies_cidr_matching(monkeypatch):
     assert get_identifier_and_ip(untrusted_req).startswith("192.168.1.5:")
 
 
-def test_session_manager_fail_closed_in_prod_and_lazy_sqlite_in_dev(monkeypatch):
+def test_session_manager_fail_closed_in_prod_and_lazy_sqlite_in_dev(client, tmp_path, monkeypatch):
     broken_redis = MagicMock()
     broken_redis.get.side_effect = redis.RedisError("connection lost")
     broken_redis.setex.side_effect = redis.RedisError("connection lost")
 
     monkeypatch.setattr(session_manager, "REDIS_CONNECTED", True)
     monkeypatch.setattr(session_manager, "redis_client", broken_redis)
+    monkeypatch.setattr(session_manager, "DB_PATH", str(tmp_path / "sessions.db"))
     monkeypatch.setattr(session_manager, "_sqlite_ready", False)
     monkeypatch.setattr(settings, "ENV", "production")
 
     with pytest.raises(redis.RedisError):
         session_manager.get_session("some-session")
 
-    no_raise_client = TestClient(app, raise_server_exceptions=False)
-    token = _admin_headers(no_raise_client)
-    res = no_raise_client.post(
+    token = _admin_headers(client)
+    res = client.post(
         "/session/override/lock",
         json={"session_id": "some-session", "admin_pin": settings.ADMIN_PIN},
         headers=token,
@@ -199,12 +200,19 @@ def test_admin_login_bruteforce_lockout(client):
         bad = client.post("/admin/login", json={"admin_pin": "wrong"})
         assert bad.status_code == 403
 
+    app.state.limiter.reset()
     blocked = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN})
     assert blocked.status_code == 429
+    assert "Too many failed admin PIN attempts" in blocked.json()["detail"]
 
 
-def test_audit_log_concurrent_writes_preserve_chain(db_session):
-    ThreadSession = sessionmaker(bind=db_session.get_bind())
+def test_audit_log_concurrent_writes_preserve_chain(tmp_path):
+    thread_engine = create_engine(
+        f"sqlite:///{tmp_path / 'audit_threads.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(bind=thread_engine)
+    ThreadSession = sessionmaker(autocommit=False, autoflush=False, bind=thread_engine)
 
     def worker(i: int):
         session = ThreadSession()
@@ -219,15 +227,21 @@ def test_audit_log_concurrent_writes_preserve_chain(db_session):
         finally:
             session.close()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [pool.submit(worker, i) for i in range(12)]
-        for fut in futures:
-            fut.result()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [pool.submit(worker, i) for i in range(12)]
+            for fut in futures:
+                fut.result()
 
-    db_session.expire_all()
-    report = verify_audit_log_chain(db_session)
-    assert report["valid"] is True
-    assert report["total_records"] >= 12
+        verify_sess = ThreadSession()
+        try:
+            report = verify_audit_log_chain(verify_sess)
+            assert report["valid"] is True
+            assert report["total_records"] == 12
+        finally:
+            verify_sess.close()
+    finally:
+        thread_engine.dispose()
 
 
 def test_legacy_csv_export_neutralises_formulas(client, db_session):

@@ -152,7 +152,7 @@ describe("audit log", () => {
 // ------------------------------------------------------------------ settings
 const policy: Policy = {
   accept_threshold: 50,
-  adaptive_threshold: true,
+  adaptive_threshold: false,
   escalation_windows: 3,
   deescalation_windows: 2,
   max_step_up_failures: 5,

@@ -10,7 +10,7 @@ Passwords only check identity once, at login. TrustGuard AI keeps checking **dur
 
 <p align="center"><img src="docs/media/demo.gif" alt="Demo: the owner types and stays trusted, another person types and triggers step-up, the owner types the signature phrase to recover, a script bot gets locked out" width="760"></p>
 
-<p align="center"><b>Live demo:</b> <i>add your Render link here</i> · <a href="docs/DESIGN_DECISIONS.md">Design decisions</a> · <a href="docs/ML_EVALUATION.md">ML evaluation</a> · <a href="docs/API_DOCUMENTATION.md">API</a></p>
+<p align="center"><a href="docs/DESIGN_DECISIONS.md">Design decisions</a> · <a href="docs/ML_EVALUATION.md">ML evaluation</a> · <a href="docs/API_DOCUMENTATION.md">API</a></p>
 
 > **Security position:** TrustGuard is a research/demo continuous-verification layer. It is meant to sit on top of normal authentication and MFA, not replace them.
 
@@ -91,8 +91,8 @@ Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECIS
   - migrations on startup
   - one-click Render demo (`render.yaml`)
 - 🧪 **CI:**
-  - 78 Python tests and 6 frontend tests
-  - Ruff, pip-audit, Gitleaks and Trivy
+  - 132 Python tests, 8 student-app Node tests and 33 console Vitest tests
+  - Ruff, pip-audit, npm audit, Gitleaks and Trivy
   - a full Docker Compose smoke test
 
 ---

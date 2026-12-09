@@ -32,22 +32,25 @@ Signs in and starts a continuous authentication session.
 {
   "user_id": "sandeep_01",
   "password": "...",
-  "demo_mode": true,
-  "admin_pin": "optional: issues an admin-scoped token"
+  "demo_mode": true
 }
 ```
+Student `/session/start` always issues `role="user"`. Admin authentication uses `POST /admin/login`.
 
 **Response Schema:**
 ```json
 {
   "session_id": "string (UUID)",
-  "status": "active",
+  "status": "started",
   "message": "Session started successfully",
   "access_token": "JWT",
   "token_type": "bearer",
-  "window_nonce": "one-time nonce for the first /session/features call"
+  "window_nonce": "one-time nonce for the first /session/features call",
+  "security_state": "NORMAL | SUSPICIOUS | HIGH_RISK",
+  "step_up_required": false
 }
 ```
+If the student's previous active or recently ended session remained in `SUSPICIOUS` or `HIGH_RISK` within `session_timeout_minutes`, that risk state and `step_up_required=true` carry forward into the new session until cleared by step-up or admin unlock.
 
 **Error Codes:**
 - `401 Unauthorized` — `"Invalid user ID or password"`. The message and response time are the same whether or not the user exists.
@@ -132,7 +135,7 @@ All need an admin bearer token from `POST /admin/login`; a student token gets `4
 | Setting | Default | Range | Effect |
 |---|---|---|---|
 | `accept_threshold` | 50 | 20–90 | A window scoring below this counts as low trust |
-| `adaptive_threshold` | true | – | Shift the threshold ±15 per student by how steady their typing is (not benchmarked; see `docs/ML_EVALUATION.md`) |
+| `adaptive_threshold` | false | – | Shift the threshold ±15 per student by how steady their typing is (evaluated on CMU windows; off by default; see `docs/ML_EVALUATION.md`) |
 | `escalation_windows` | 3 | 1–10 | Low windows in a row to move up one state |
 | `deescalation_windows` | 2 | 1–10 | Good windows in a row to move down one state |
 | `max_step_up_failures` | 5 | 1–10 | Failed step-ups before the session and account lock |
