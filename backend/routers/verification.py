@@ -29,12 +29,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["verification"])
 
 PHRASE_MIN_ATTEMPTS = 10
-PHRASE_ACCEPT_THRESHOLD = 50.0
+PHRASE_ACCEPT_THRESHOLD = 52.0
+REQUIRED_STEP_UP_PHRASE_REPS = 2
 # Accepted step-up attempts are added to the phrase template (newest MAX_PHRASE_SAMPLES
 # kept), so it follows the user's typing over time. On the CMU benchmark this cuts
-# false accepts from 33.8% to 20.4% after 50 attempts (ml/benchmark.py). Only
-# attempts that already passed the check are added, but a lucky impostor attempt
-# would be too - the price of adaptation.
+# false accepts from 33.8% to 20.4% after 50 attempts (ml/benchmark.py).
 PHRASE_ADAPT_THRESHOLD = PHRASE_ACCEPT_THRESHOLD
 MAX_PHRASE_SAMPLES = 60
 
@@ -47,9 +46,9 @@ def verify_step_up(
     db: Session = Depends(get_db),
     token_payload: dict = Depends(verify_session_token),
 ):
-    """Prove it's you: one typed attempt at your phrase, or your personal PIN.
+    """Prove it's you: 2 consecutive typed attempts at your phrase, or your personal PIN.
 
-    Five failed attempts lock the session; a locked session needs an administrator.
+    Repeated failed attempts lock the session (default 2 tries per policy); a locked session needs an administrator.
     """
     ip = client_ip(request)
     actor = token_payload.get("sub", "unknown")
@@ -94,34 +93,53 @@ def verify_step_up(
         metrics_collector.record_step_up_failure()
         raise HTTPException(status_code=status_code, detail=http_detail)
 
-    if payload.phrase_attempt is not None:
+    if payload.phrase_attempts is not None:
+        if len(payload.phrase_attempts) < REQUIRED_STEP_UP_PHRASE_REPS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Signature phrase verification requires {REQUIRED_STEP_UP_PHRASE_REPS} consecutive attempts",
+            )
         row = crud.get_phrase_template(db, student.id) if student else None
         if row is None:
             raise HTTPException(status_code=409, detail="No typing signature enrolled for this user")
-        try:
-            x = phrase_vector([e.model_dump() for e in payload.phrase_attempt], row.phrase)
-        except PhraseError as e:
-            fail(f"Invalid typing-signature attempt: {e}", f"Typing attempt rejected: {e}", 422)
-        score = verifier.similarity(verifier.Template.from_dict(json.loads(row.template)), x)
-        if score < PHRASE_ACCEPT_THRESHOLD:
+        tpl = verifier.Template.from_dict(json.loads(row.template))
+        vectors, scores = [], []
+        for attempt in payload.phrase_attempts:
+            try:
+                x = phrase_vector([e.model_dump() for e in attempt], row.phrase)
+            except PhraseError as e:
+                fail(f"Invalid typing-signature attempt: {e}", f"Typing attempt rejected: {e}", 422)
+            vectors.append(x)
+            scores.append(verifier.similarity(tpl, x))
+        min_score = min(scores)
+        if min_score < PHRASE_ACCEPT_THRESHOLD:
             fail(
-                f"Typing signature mismatch (similarity {score:.1f} < {PHRASE_ACCEPT_THRESHOLD:.0f}).",
-                f"Typing signature did not match (similarity {score:.0f}/100)",
+                f"Typing signature mismatch (min similarity {min_score:.1f} < {PHRASE_ACCEPT_THRESHOLD:.0f} across {len(scores)} attempts).",
+                f"Typing signature did not match (lowest similarity {min_score:.0f}/100)",
             )
-        if score >= PHRASE_ADAPT_THRESHOLD:
-            _adapt_phrase_template(db, row, x)
-        method = f"typing signature (similarity {score:.1f})"
+        for x, s in zip(vectors, scores):
+            if s >= PHRASE_ADAPT_THRESHOLD:
+                _adapt_phrase_template(db, row, x)
+                row = crud.get_phrase_template(db, student.id)
+        avg_score = sum(scores) / len(scores)
+        method = f"typing signature ({len(scores)}x avg {avg_score:.1f})"
+    elif payload.phrase_attempt is not None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Signature phrase verification requires {REQUIRED_STEP_UP_PHRASE_REPS} consecutive attempts via phrase_attempts",
+        )
     elif payload.pin is not None:
         if not verify_secret(payload.pin, student.pin_hash if student else None):
             fail("Invalid step-up PIN.", "Invalid step-up PIN")
         method = "PIN"
     else:
-        raise HTTPException(status_code=422, detail="Provide either phrase_attempt or pin")
+        raise HTTPException(status_code=422, detail="Provide either phrase_attempts or pin")
 
     session.update(
         security_state="NORMAL",
         low_trust_count=0,
         high_trust_count=0,
+        trust_ewma=100.0,
         step_up_completed=True,
         step_up_failures=0,
         last_trust_score=100.0,

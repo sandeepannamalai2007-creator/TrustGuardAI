@@ -11,7 +11,7 @@ from audit_service import record_audit_event, verify_audit_log_chain
 from auth import decode_access_token
 from config import settings
 from database import Base
-from db_models import ExamSession, Student, TrustLog
+from db_models import AuditLog, ExamSession, Student, TrustLog
 from main import app
 from metrics import metrics_collector
 from rate_limit import get_identifier_and_ip
@@ -125,10 +125,11 @@ def test_student_session_start_cannot_escalate_to_admin(client):
 
 
 def test_relogin_carries_over_risk_and_step_up_clears_buffers(client, fake_clock):
+    import profile_service
     first = start_session(client, json={"user_id": "carryuser"})
     assert first.status_code == 200
     typist = Typist(client, first.json(), seed=5)
-    for _ in range(5):
+    for _ in range(profile_service.ENROLLMENT_WINDOWS):
         assert typist.send().status_code == 200
 
     fake_clock["step"] = 12.0
@@ -273,3 +274,44 @@ def test_legacy_csv_export_neutralises_formulas(client, db_session):
     assert len(rows[1]) == 8  # comma inside student_id stayed quoted in one column
     assert rows[1][1] == "'=HYPERLINK(\"evil\",1)"
     assert rows[1][2] == str(exam.id)
+
+
+def test_retention_cleanup_endpoint_requires_pin_and_audits(client, db_session):
+    admin = _admin_headers(client)
+    assert client.post("/admin/retention/clean", headers=admin).status_code == 403
+
+    ok = client.post(
+        "/admin/retention/clean",
+        headers={**admin, "X-Admin-PIN": settings.ADMIN_PIN},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["status"] == "success"
+    audit = db_session.query(AuditLog).filter_by(action="retention_cleanup", result="SUCCESS").one()
+    assert audit.actor == "admin"
+
+
+def test_prometheus_metrics_preserve_distinct_session_routes_and_bound_404s(client):
+    admin = _admin_headers(client)
+    start_session(client, json={"user_id": "metricsuser"})
+    client.get("/admin/sessions/does-not-exist-uuid", headers=admin)
+    client.get("/arbitrary-scanner-probe-xyz-999")
+
+    metrics_text = client.get("/metrics", headers=admin).text
+    assert 'path="/session/start"' in metrics_text
+    assert 'path="/admin/sessions/{session_id}"' in metrics_text
+    assert 'path="/unmatched"' in metrics_text
+    assert "arbitrary-scanner-probe-xyz-999" not in metrics_text
+    assert 'path="/session/{session_id}"' not in metrics_text
+
+
+def test_session_features_nonce_conflict_and_rate_limit(client):
+    t = Typist(client, start_session(client, json={"user_id": "nonceracer"}).json(), seed=2)
+    payload = t.payload(t.keys())
+
+    first = client.post("/session/features", json=payload, headers=t.headers)
+    second = client.post("/session/features", json=payload, headers=t.headers)
+    assert [first.status_code, second.status_code] == [200, 409]
+
+    statuses = [client.post("/session/features", json=payload, headers=t.headers).status_code for _ in range(60)]
+    assert 429 in statuses
+

@@ -96,3 +96,21 @@ test('apiSendFeatures() propagates HTTP status and server detail on error', asyn
         (err) => err.status === 423 && err.message === 'Workstation locked',
     );
 });
+
+test('apiVerifyStepUpPhrase() posts two-attempt phrase_attempts payload', async () => {
+    const { apiVerifyStepUpPhrase } = await import('./modules/api.js');
+    let sentBody;
+    global.fetch = async (url, options) => {
+        sentBody = JSON.parse(options.body);
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({ status: 'success', security_state: 'NORMAL' }),
+        };
+    };
+
+    const attempts = [[{ key: 't', down: 100, up: 190 }], [{ key: 't', down: 300, up: 390 }]];
+    const res = await apiVerifyStepUpPhrase('s1', attempts, 'tok');
+    assert.equal(res.security_state, 'NORMAL');
+    assert.deepEqual(sentBody, { session_id: 's1', phrase_attempts: attempts });
+});

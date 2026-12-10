@@ -60,7 +60,7 @@ jobs:
         TRUSTGUARD_JWT_SECRET: "ci-test-jwt-secret-key-123456789012345"
         TRUSTGUARD_ADMIN_PIN: "123456"
       run: |
-        python -m pytest --cov=backend --cov-report=term-missing --verbose
+        python -m pytest --cov=backend --cov=ml --cov-report=term-missing --verbose
 
   security-and-vulnerability-audit:
     name: Dependency Audit & Secret Scanning (Hard Security Gate)

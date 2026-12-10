@@ -24,7 +24,7 @@
       "auc": 0.609
     },
     {
-      "role": "current",
+      "role": "previous",
       "detector": "Per-user scaled Manhattan",
       "features": "7D window",
       "eer_percent": 22.8,
@@ -38,6 +38,14 @@
       "eer_percent": 25.0,
       "eer_sd_percent": 11.1,
       "auc": 0.82
+    },
+    {
+      "role": "current",
+      "detector": "Per-user scaled Manhattan",
+      "features": "13D window (quantiles)",
+      "eer_percent": 17.6,
+      "eer_sd_percent": 9.9,
+      "auc": 0.884
     },
     {
       "role": "alternative",
@@ -65,98 +73,115 @@
     }
   ],
   "operating_point_threshold_50": {
-    "note": "verifier margins tuned on subjects 1-25; reported on held-out subjects 26-51",
+    "note": "verifier margins & prior scales tuned on subjects 1-25; reported on held-out subjects 26-51",
     "phrase_margin": 1.85,
-    "window_margin": 3.5,
+    "window_margin": 2.9,
     "phrase": [
       {
         "enrollment_samples": 10,
-        "far_percent": 36.6,
-        "frr_percent": 21.7
+        "far_percent": 31.9,
+        "frr_percent": 28.2
       },
       {
         "enrollment_samples": 15,
-        "far_percent": 33.8,
-        "frr_percent": 19.0
+        "far_percent": 28.6,
+        "frr_percent": 26.9
       },
       {
         "enrollment_samples": 20,
-        "far_percent": 30.5,
-        "frr_percent": 21.0
+        "far_percent": 25.7,
+        "frr_percent": 28.3
       },
       {
         "enrollment_samples": 50,
-        "far_percent": 23.8,
-        "frr_percent": 19.2
+        "far_percent": 19.9,
+        "frr_percent": 24.1
       },
       {
         "enrollment_samples": 200,
-        "far_percent": 23.5,
-        "frr_percent": 5.3
+        "far_percent": 19.3,
+        "frr_percent": 7.0
       }
     ],
     "window": [
       {
         "enrollment_samples": 10,
-        "far_percent": 67.3,
-        "frr_percent": 38.8
+        "far_percent": 62.0,
+        "frr_percent": 27.1
       },
       {
         "enrollment_samples": 15,
-        "far_percent": 68.0,
-        "frr_percent": 22.8
+        "far_percent": 60.1,
+        "frr_percent": 16.3
       },
       {
         "enrollment_samples": 20,
-        "far_percent": 67.8,
-        "frr_percent": 18.8
+        "far_percent": 57.4,
+        "frr_percent": 13.5
       },
       {
         "enrollment_samples": 50,
-        "far_percent": 65.0,
-        "frr_percent": 11.4
+        "far_percent": 52.1,
+        "frr_percent": 11.7
       },
       {
         "enrollment_samples": 200,
-        "far_percent": 64.3,
-        "frr_percent": 0.5
+        "far_percent": 53.0,
+        "frr_percent": 0.7
       }
     ],
     "phrase_adaptive": [
       {
         "enrollment_samples": 15,
         "later_attempts": 0,
-        "far_percent": 33.8,
-        "frr_percent": 19.0
+        "far_percent": 28.6,
+        "frr_percent": 26.9
       },
       {
         "enrollment_samples": 15,
         "later_attempts": 20,
-        "far_percent": 22.5,
-        "frr_percent": 24.2
+        "far_percent": 18.1,
+        "frr_percent": 30.5
       },
       {
         "enrollment_samples": 15,
         "later_attempts": 50,
-        "far_percent": 20.4,
-        "frr_percent": 19.6
+        "far_percent": 16.2,
+        "frr_percent": 25.7
       },
       {
         "enrollment_samples": 15,
         "later_attempts": 185,
-        "far_percent": 7.6,
-        "frr_percent": 15.8
+        "far_percent": 5.6,
+        "frr_percent": 22.5
       }
     ],
     "window_adaptive_threshold": {
       "enrollment_samples": 200,
       "fixed_50": {
-        "far_percent": 64.3,
-        "frr_percent": 0.5
+        "far_percent": 53.0,
+        "frr_percent": 0.7
       },
       "adaptive": {
-        "far_percent": 66.1,
-        "frr_percent": 0.4
+        "far_percent": 55.9,
+        "frr_percent": 0.5
+      }
+    },
+    "session_takeover_10min": {
+      "windows_simulated": 120,
+      "legacy_7d_enroll5_tries5": {
+        "impostor_challenged_percent": 59.5,
+        "impostor_passed_stepup_percent": 24.4,
+        "impostor_locked_percent": 44.1,
+        "genuine_challenged_percent": 50.0,
+        "genuine_locked_percent": 0.0
+      },
+      "hardened_13d_enroll15_tries2": {
+        "impostor_challenged_percent": 71.5,
+        "impostor_passed_stepup_percent": 9.0,
+        "impostor_locked_percent": 68.2,
+        "genuine_challenged_percent": 7.7,
+        "genuine_locked_percent": 0.0
       }
     }
   }

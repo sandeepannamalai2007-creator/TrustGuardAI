@@ -27,8 +27,8 @@ def test_profile_lifecycle():
         # Clean existing enrollment buffer
         crud.clear_enrollment_buffer(db, student.id)
 
-        # 2. Test enrollment buffer accumulation (Samples 1 to 4)
-        for idx in range(1, 5):
+        # 2. Test enrollment buffer accumulation (Samples 1 to N-1)
+        for idx in range(1, profile_service.ENROLLMENT_WINDOWS):
             prog = profile_service.update_student_profile(
                 db=db,
                 student_id=student.id,
@@ -43,7 +43,7 @@ def test_profile_lifecycle():
         # Official profile not created yet
         assert crud.get_behavior_profile(db, student.id) is None
 
-        # 3. 5th valid sample creates official BehaviorProfile with mean baseline
+        # 3. Nth valid sample creates official BehaviorProfile with mean baseline
         profile = profile_service.update_student_profile(
             db=db,
             student_id=student.id,
@@ -57,7 +57,7 @@ def test_profile_lifecycle():
         assert profile.avg_flight_time == 150.0
         assert profile.typing_speed == 5.0
         assert profile.mouse_velocity == 200.0
-        assert profile.sample_count == 5
+        assert profile.sample_count == profile_service.ENROLLMENT_WINDOWS
         assert profile.enrollment_status == "BASELINE_READY"
 
 

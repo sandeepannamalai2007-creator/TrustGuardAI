@@ -26,7 +26,7 @@ def compare_with_profile(
     Compare the current window with the user's own baseline.
 
     Uses the per-user scaled-Manhattan verifier (ml/verifier.py) built from the
-    7D window vectors stored on the profile (enrollment windows + later trusted
+    window vectors stored on the profile (enrollment windows + later trusted
     windows). Returns ``(similarity 0-100, explanation strings)``; 50 is the
     verifier's accept/reject boundary.
     """
@@ -43,12 +43,22 @@ def compare_with_profile(
 
     vectors = crud.get_baseline_vectors(profile)
     if len(vectors) >= verifier.MIN_ENROLLMENT_SAMPLES:
-        template = verifier.fit(vectors, margin=verifier.WINDOW_MARGIN)
-        score = verifier.similarity(template, x)
-        explanations = [f"Most different from your baseline -> {e}" for e in verifier.explain(template, x, WINDOW_FEATURES)]
+        dim = len(vectors[0])
+        sample_x = x[:dim] if len(x) >= dim else x
+        if dim <= len(verifier.WINDOW_PRIOR_SCALE):
+            template = verifier.fit(
+                vectors,
+                margin=verifier.WINDOW_MARGIN,
+                prior_scale=verifier.WINDOW_PRIOR_SCALE[:dim],
+                prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
+            )
+        else:
+            template = verifier.fit(vectors, margin=verifier.WINDOW_MARGIN)
+        score = verifier.similarity(template, sample_x)
+        explanations = [f"Most different from your baseline -> {e}" for e in verifier.explain(template, sample_x, WINDOW_FEATURES[:dim])]
         return round(score, 2), explanations
 
-    return _legacy_compare(profile, x)
+    return _legacy_compare(profile, x[:7])
 
 
 # Typical spread of each window feature, used only for profiles created before

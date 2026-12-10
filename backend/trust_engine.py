@@ -25,6 +25,7 @@ def has_usable_biometric_signal(features: dict) -> bool:
 ESCALATION_THRESHOLD = 3
 DEESCALATION_THRESHOLD = 2
 TRUST_THRESHOLD = 50
+EWMA_ALPHA = 0.45
 
 
 def looks_scripted(features: dict) -> bool:
@@ -59,7 +60,7 @@ def calculate_trust_score(
     Identity is decided by the user's own profile: ``similarity_score`` comes from
     the per-user verifier (profile_matcher.compare_with_profile). A global model
     trained on everyone's typing cannot tell users apart - on the CMU benchmark it
-    scored ~47% EER versus ~23% for the per-user model, and blending it in only
+    scored ~47% EER versus ~18% for the 13D per-user model, and blending it in only
     made results worse (ml/benchmark.py) - so it no longer contributes here.
 
     On top of that, zero-variance timing (scripted input) is rejected outright and
@@ -103,16 +104,21 @@ def global_plausibility(features) -> float | None:
 
 
 
-def update_security_state(session: dict, trust_score: float, adaptive_threshold: float = TRUST_THRESHOLD,
-                          escalate_after: int = ESCALATION_THRESHOLD,
-                          deescalate_after: int = DEESCALATION_THRESHOLD) -> str:
+def update_security_state(
+    session: dict,
+    trust_score: float,
+    adaptive_threshold: float = TRUST_THRESHOLD,
+    escalate_after: int = ESCALATION_THRESHOLD,
+    deescalate_after: int = DEESCALATION_THRESHOLD,
+    ewma_alpha: float = EWMA_ALPHA,
+) -> str:
     """
-    Enforces security state transitions with hysteresis:
+    Enforces security state transitions with seeded EWMA smoothing & hysteresis:
     NORMAL -> SUSPICIOUS -> HIGH_RISK -> LOCKED
 
-    - Low-trust violations (trust_score < adaptive_threshold) increment low_trust_count.
-    - 3 consecutive low-trust violations trigger state escalation.
-    - 2 consecutive high-trust observations (trust_score >= adaptive_threshold) trigger de-escalation.
+    - Exponentially smoothed trust prevents a single lucky window from wiping an impostor's
+      low-trust streak while still forgiving isolated genuine typing pauses.
+    - Escalation after `escalate_after` low smoothed windows; de-escalation after `deescalate_after`.
     - Bot detections (trust score == 0.0) trigger immediate LOCK.
     - LOCKED state requires manual override/reset and cannot recover.
     """
@@ -128,14 +134,19 @@ def update_security_state(session: dict, trust_score: float, adaptive_threshold:
         session["security_state"] = "LOCKED"
         session["low_trust_count"] = 0
         session["high_trust_count"] = 0
+        session["trust_ewma"] = 0.0
         return "LOCKED"
+
+    prev_ewma = session.get("trust_ewma")
+    ewma = float(trust_score) if prev_ewma is None else (ewma_alpha * float(trust_score) + (1.0 - ewma_alpha) * float(prev_ewma))
+    session["trust_ewma"] = round(ewma, 3)
 
     threshold = adaptive_threshold if adaptive_threshold is not None else TRUST_THRESHOLD
 
-    if trust_score < threshold:
+    if ewma < threshold:
         low_trust_count += 1
         high_trust_count = 0
-        
+
         if low_trust_count >= escalate_after:
             old_state = current_state
             if current_state == "NORMAL":
@@ -150,7 +161,7 @@ def update_security_state(session: dict, trust_score: float, adaptive_threshold:
     else:
         high_trust_count += 1
         low_trust_count = 0
-        
+
         if high_trust_count >= deescalate_after and current_state != "NORMAL":
             if current_state == "HIGH_RISK":
                 current_state = "SUSPICIOUS"

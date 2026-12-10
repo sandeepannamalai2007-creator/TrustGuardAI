@@ -9,11 +9,12 @@ def test_api_session_flow(client):
     assert data["session_id"] and data["access_token"] and data["window_nonce"]
     typist = Typist(client, data, seed=1)
 
-    # 2. Raw key timings - the first 5 windows build the baseline
+    # 2. Raw key timings - the first ENROLLMENT_WINDOWS windows build the baseline
+    import profile_service
     r = typist.send(dwell=120, flight=150, dwell_sd=30, flight_sd=40)
     assert r.status_code == 200
     assert r.json()["status"] == "enrolling"
-    for _ in range(4):
+    for _ in range(profile_service.ENROLLMENT_WINDOWS - 1):
         r = typist.send(dwell=120, flight=150, dwell_sd=30, flight_sd=40)
         assert r.status_code == 200
     assert r.json()["status"] == "success"

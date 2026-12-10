@@ -117,6 +117,7 @@ def override_unlock(
         security_state="NORMAL",
         low_trust_count=0,
         high_trust_count=0,
+        trust_ewma=100.0,
         step_up_completed=True,
         step_up_failures=0,
         last_trust_score=100.0,
@@ -279,8 +280,21 @@ def verify_audit_chain_integrity(
 @limiter.limit(settings.RATE_LIMIT_ADMIN_OVERRIDE)
 def trigger_data_retention_cleanup(
     request: Request,
+    x_admin_pin: str = Header(None),
     db: Session = Depends(get_db),
     admin_token: dict = Depends(verify_admin_token),
 ):
     """Delete enrollment buffers and trust logs older than the retention period."""
-    return enforce_data_retention_policy(db)
+    ip, actor = client_ip(request), admin_token.get("sub", "admin")
+    _require_admin_pin(db, x_admin_pin, actor, "retention_cleanup", "trust_logs_and_buffers", ip, "data retention cleanup")
+    result = enforce_data_retention_policy(db)
+    record_audit_event(
+        db=db,
+        actor=actor,
+        action="retention_cleanup",
+        target="trust_logs_and_buffers",
+        result="SUCCESS",
+        details=f"Deleted {result['deleted_enrollment_buffers']} enrollment buffers and {result['deleted_trust_logs']} trust logs.",
+        ip_address=ip,
+    )
+    return result

@@ -33,13 +33,9 @@ class MetricsCollector:
         }
 
     def record_request(self, method: str, path: str, status_code: int, latency: float):
-        # Sanitize path to prevent high cardinality (e.g. normalize /session/123 -> /session/{id})
-        clean_path = path.split("?")[0]
-        if clean_path.startswith("/session/") and len(clean_path.split("/")) > 2:
-            parts = clean_path.split("/")
-            if parts[2].isalnum() or len(parts[2]) > 8:
-                parts[2] = "{session_id}"
-            clean_path = "/".join(parts)
+        # Caller passes either the matched FastAPI route template (e.g. "/session/start",
+        # "/admin/sessions/{session_id}") or a coarse fallback bucket ("/static", "/unmatched").
+        clean_path = path.split("?")[0] or "/"
 
         key = f"{method} {clean_path} {status_code}"
         with self._lock:
@@ -151,9 +147,20 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         start_time = time.time()
         response = await call_next(request)
         latency = time.time() - start_time
+
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", None) if route else None
+        if not route_path:
+            if request.url.path.startswith("/app"):
+                route_path = "/app/{path}"
+            elif request.url.path.startswith("/console"):
+                route_path = "/console/{path}"
+            else:
+                route_path = "/unmatched"
+
         metrics_collector.record_request(
             method=request.method,
-            path=request.url.path,
+            path=route_path,
             status_code=response.status_code,
             latency=latency,
         )

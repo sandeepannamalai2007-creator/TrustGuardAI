@@ -28,7 +28,12 @@ BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
 
 from ml import verifier
-from ml.features import WINDOW_FEATURES, cmu_phrase_features, cmu_window_features
+from ml.features import (
+    PLAUSIBILITY_FEATURES,
+    WINDOW_FEATURES,
+    cmu_phrase_features,
+    cmu_window_features,
+)
 
 DATASET = BASE_DIR / "data" / "DSL-StrongPasswordData.csv"
 OUT_DIR = BASE_DIR / "evaluation_results"
@@ -56,7 +61,9 @@ class Bench:
     def __init__(self, df: pd.DataFrame):
         self.subjects = list(df["subject"].unique())
         self.rows = {s: np.flatnonzero(df["subject"].to_numpy() == s) for s in self.subjects}
-        self.window = cmu_window_features(df)[WINDOW_FEATURES].to_numpy()
+        win_df = cmu_window_features(df)
+        self.window = win_df[PLAUSIBILITY_FEATURES].to_numpy()
+        self.window13 = win_df[WINDOW_FEATURES].to_numpy()
         self.phrase = cmu_phrase_features(df)
 
     def split(self, X, s, n_enroll=N_ENROLL):
@@ -88,7 +95,7 @@ class Bench:
             res["_roc"] = (np.concatenate(gen_all), np.concatenate(imp_all))
         return res
 
-    def operating_point(self, X, n_enroll, margin, threshold=50.0):
+    def operating_point(self, X, n_enroll, margin, threshold=50.0, prior_scale=None, prior_weight=0.0):
         """FAR / FRR of the production verifier at its default threshold.
 
         The verifier's quantile/margins were tuned on subjects 1-25, so this is
@@ -97,7 +104,7 @@ class Bench:
         far, frr = [], []
         for s in self.subjects[25:]:
             enroll, genuine, impostor = self.split(X, s, n_enroll)
-            t = verifier.fit(enroll, margin=margin)
+            t = verifier.fit(enroll, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
             frr.append(np.mean(verifier.similarity_many(t, genuine) < threshold))
             far.append(np.mean(verifier.similarity_many(t, impostor) >= threshold))
         return {
@@ -107,7 +114,7 @@ class Bench:
         }
 
 
-def adaptive_phrase(b: Bench, extra: int, n_enroll: int = 15, cap: int = 60, threshold: float = 50.0):
+def adaptive_phrase(b: Bench, extra: int, n_enroll: int = 15, cap: int = 60, threshold: float = 52.0):
     """Production phrase template that also learns from accepted attempts.
 
     Enroll on n_enroll attempts, then feed the subject's next `extra` attempts (same
@@ -135,11 +142,16 @@ def adaptive_phrase(b: Bench, extra: int, n_enroll: int = 15, cap: int = 60, thr
 
 
 def adaptive_window(b: Bench, n_enroll: int = 200) -> dict:
-    """Evaluate profile_matcher.compute_adaptive_threshold on 7D CMU windows (held-out subjects 26-51)."""
+    """Evaluate profile_matcher.compute_adaptive_threshold on 13D CMU windows (held-out subjects 26-51)."""
     far_fixed, frr_fixed, far_ad, frr_ad = [], [], [], []
     for s in b.subjects[25:]:
-        enroll, genuine, impostor = b.split(b.window, s, n_enroll)
-        t = verifier.fit(enroll, margin=verifier.WINDOW_MARGIN)
+        enroll, genuine, impostor = b.split(b.window13, s, n_enroll)
+        t = verifier.fit(
+            enroll,
+            margin=verifier.WINDOW_MARGIN,
+            prior_scale=verifier.WINDOW_PRIOR_SCALE,
+            prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
+        )
         std_dwell = float(np.std(enroll[:, 0])) / 20.0
         std_flight = float(np.std(enroll[:, 2])) / 40.0
         std_speed = (float(np.std(enroll[:, 4])) / 1.5) if len(enroll) >= 3 else 0.5
@@ -155,6 +167,108 @@ def adaptive_window(b: Bench, n_enroll: int = 200) -> dict:
         "enrollment_samples": n_enroll,
         "fixed_50": {"far_percent": round(100 * float(np.mean(far_fixed)), 1), "frr_percent": round(100 * float(np.mean(frr_fixed)), 1)},
         "adaptive": {"far_percent": round(100 * float(np.mean(far_ad)), 1), "frr_percent": round(100 * float(np.mean(frr_ad)), 1)},
+    }
+
+
+def session_takeover_simulation(b: Bench, n_windows: int = 120) -> dict:
+    """Simulate a 10-minute (120 x 5s) continuous session and impostor takeovers on held-out subjects 26-51."""
+    held_out = b.subjects[25:]
+
+    def _simulate(X, *, n_enroll, margin, prior_scale, prior_weight, use_ewma, tries, step_reps, phrase_thr):
+        def _run_stream(w_en_pool, p_en, w_stream, p_stream, adapt):
+            base = list(w_en_pool[:n_enroll])
+            t_w = verifier.fit(base, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
+            t_p = verifier.fit(list(p_en), margin=verifier.PHRASE_MARGIN)
+            state, low, high, ewma, done, fails = "NORMAL", 0, 0, None, False, 0
+            challenged, ever_passed, pi = False, False, 0
+
+            for w in w_stream[:n_windows]:
+                if state == "LOCKED":
+                    break
+                sim = verifier.similarity(t_w, w)
+                if use_ewma:
+                    ewma = sim if ewma is None else (0.45 * sim + 0.55 * ewma)
+                    metric = ewma
+                else:
+                    metric = sim
+                if metric < 50.0:
+                    low += 1
+                    high = 0
+                    if low >= 3:
+                        old = state
+                        state = {"NORMAL": "SUSPICIOUS", "SUSPICIOUS": "HIGH_RISK", "HIGH_RISK": "LOCKED"}[state]
+                        low = 0
+                        if state != old:
+                            done = False
+                else:
+                    high += 1
+                    low = 0
+                    if high >= 2 and state != "NORMAL":
+                        state = "SUSPICIOUS" if state == "HIGH_RISK" else "NORMAL"
+                        if state == "NORMAL":
+                            done = False
+                        high = 0
+                min_h = 2 if use_ewma else 3
+                min_t = 60.0 if use_ewma else 70.0
+                if adapt and state == "NORMAL" and high >= min_h and sim >= min_t:
+                    base = (base + [w])[-50:]
+                    t_w = verifier.fit(base, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
+                if state == "LOCKED":
+                    break
+                if state in ("SUSPICIOUS", "HIGH_RISK") and not done:
+                    challenged = True
+                    while fails < tries:
+                        scores = []
+                        for _ in range(step_reps):
+                            scores.append(verifier.similarity(t_p, p_stream[pi % len(p_stream)]))
+                            pi += 1
+                        if min(scores) >= phrase_thr:
+                            state, low, high, ewma, done, fails = "NORMAL", 0, 0, 100.0, True, 0
+                            ever_passed = True
+                            break
+                        fails += 1
+                        if fails >= tries:
+                            state = "LOCKED"
+                            break
+            return challenged, ever_passed, state == "LOCKED"
+
+        rng = np.random.default_rng(SEED)
+        g_chal, g_lock, i_chal, i_pass, i_lock = [], [], [], [], []
+        for s in held_out:
+            r = b.rows[s]
+            w_en_pool, w_gen = X[r[:N_ENROLL]], X[r[N_ENROLL:]]
+            p_en, p_gen = b.phrase[r[:15]], b.phrase[r[N_ENROLL:]]
+
+            gc, _, gl = _run_stream(w_en_pool, p_en, w_gen, p_gen, adapt=True)
+            g_chal.append(gc)
+            g_lock.append(gl)
+            others = [o for o in held_out if o != s]
+            for o in rng.choice(others, size=15, replace=False):
+                ro = b.rows[o][:N_ENROLL]
+                ic, ip, il = _run_stream(w_en_pool, p_en, X[ro], b.phrase[ro], adapt=False)
+                i_chal.append(ic)
+                i_pass.append(ip)
+                i_lock.append(il)
+
+        return {
+            "impostor_challenged_percent": round(100 * float(np.mean(i_chal)), 1),
+            "impostor_passed_stepup_percent": round(100 * float(np.mean(i_pass)), 1),
+            "impostor_locked_percent": round(100 * float(np.mean(i_lock)), 1),
+            "genuine_challenged_percent": round(100 * float(np.mean(g_chal)), 1),
+            "genuine_locked_percent": round(100 * float(np.mean(g_lock)), 1),
+        }
+
+    return {
+        "windows_simulated": n_windows,
+        "legacy_7d_enroll5_tries5": _simulate(
+            b.window, n_enroll=5, margin=3.5, prior_scale=None, prior_weight=0.0,
+            use_ewma=False, tries=5, step_reps=1, phrase_thr=50.0,
+        ),
+        "hardened_13d_enroll15_tries2": _simulate(
+            b.window13, n_enroll=15, margin=verifier.WINDOW_MARGIN,
+            prior_scale=verifier.WINDOW_PRIOR_SCALE, prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
+            use_ewma=True, tries=2, step_reps=2, phrase_thr=52.0,
+        ),
     }
 
 
@@ -199,15 +313,16 @@ def main():
         personal = scaled_manhattan(enroll)
         return lambda X: 0.7 * global_trust(X) + 0.3 * personal(X)
 
-    def gated(enroll):  # current production formula: personal score x plausibility gate
+    def gated(enroll):  # rejected formula: personal score x plausibility gate
         personal = scaled_manhattan(enroll)
         return lambda X: personal(X) * np.array([plausibility_factor(v) for v in global_trust(X)])
 
     detectors = [
         ("previous", "Global Isolation Forest (all users)", "7D window", b.window, global_iso),
         ("previous", "0.7 x global IF + 0.3 x personal profile", "7D window", b.window, old_blend),
-        ("current", "Per-user scaled Manhattan", "7D window", b.window, scaled_manhattan),
+        ("previous", "Per-user scaled Manhattan", "7D window", b.window, scaled_manhattan),
         ("rejected", "Per-user scaled Manhattan + global plausibility gate", "7D window", b.window, gated),
+        ("current", "Per-user scaled Manhattan", "13D window (quantiles)", b.window13, scaled_manhattan),
         ("alternative", "Per-user Mahalanobis", "31D phrase timings", b.phrase, mahalanobis),
         ("alternative", "Per-user Isolation Forest", "31D phrase timings", b.phrase, per_user_isolation_forest),
         ("current", "Per-user scaled Manhattan", "31D phrase timings", b.phrase, scaled_manhattan),
@@ -220,22 +335,36 @@ def main():
         if roc is not None:
             rocs[f"{name} ({feats})"] = roc
         results.append({"role": role, "detector": name, "features": feats, **r})
-        print(f"{role:<11} {name:<48} {feats:<20} EER {r['eer_percent']:>5.1f}% (sd {r['eer_sd_percent']:>4.1f})  AUC {r['auc']:.3f}")
+        print(f"{role:<11} {name:<48} {feats:<24} EER {r['eer_percent']:>5.1f}% (sd {r['eer_sd_percent']:>4.1f})  AUC {r['auc']:.3f}")
 
     operating = {
-        "phrase": [b.operating_point(b.phrase, n, verifier.PHRASE_MARGIN) for n in (10, 15, 20, 50, 200)],
-        "window": [b.operating_point(b.window, n, verifier.WINDOW_MARGIN) for n in (10, 15, 20, 50, 200)],
+        "phrase": [b.operating_point(b.phrase, n, verifier.PHRASE_MARGIN, threshold=52.0) for n in (10, 15, 20, 50, 200)],
+        "window": [
+            b.operating_point(
+                b.window13, n, verifier.WINDOW_MARGIN,
+                prior_scale=verifier.WINDOW_PRIOR_SCALE, prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
+            )
+            for n in (10, 15, 20, 50, 200)
+        ],
     }
     operating["phrase_adaptive"] = [adaptive_phrase(b, extra) for extra in (0, 20, 50, 185)]
     operating["window_adaptive_threshold"] = adaptive_window(b, 200)
+    operating["session_takeover_10min"] = session_takeover_simulation(b)
     wat = operating["window_adaptive_threshold"]
+    sim = operating["session_takeover_10min"]
     print(f"window adaptive threshold (n=200): fixed50 FAR {wat['fixed_50']['far_percent']}% FRR {wat['fixed_50']['frr_percent']}% | "
           f"adaptive FAR {wat['adaptive']['far_percent']}% FRR {wat['adaptive']['frr_percent']}%")
+    print(
+        f"10-min simulation (legacy vs hardened): "
+        f"imp_lock {sim['legacy_7d_enroll5_tries5']['impostor_locked_percent']}% -> {sim['hardened_13d_enroll15_tries2']['impostor_locked_percent']}% | "
+        f"imp_pass {sim['legacy_7d_enroll5_tries5']['impostor_passed_stepup_percent']}% -> {sim['hardened_13d_enroll15_tries2']['impostor_passed_stepup_percent']}% | "
+        f"gen_chal {sim['legacy_7d_enroll5_tries5']['genuine_challenged_percent']}% -> {sim['hardened_13d_enroll15_tries2']['genuine_challenged_percent']}%"
+    )
     for r in operating["phrase_adaptive"]:
         print(f"adaptive phrase, 15 enroll + {r['later_attempts']:>3} attempts: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
     for kind, rows in list(operating.items())[:2]:
         for r in rows:
-            print(f"threshold 50, {kind:<6} n={r['enrollment_samples']:>3}: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
+            print(f"threshold {52 if kind == 'phrase' else 50}, {kind:<6} n={r['enrollment_samples']:>3}: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")
 
     OUT_DIR.mkdir(exist_ok=True)
     report = {
@@ -248,7 +377,7 @@ def main():
         },
         "detectors": results,
         "operating_point_threshold_50": {
-            "note": "verifier margins tuned on subjects 1-25; reported on held-out subjects 26-51",
+            "note": "verifier margins & prior scales tuned on subjects 1-25; reported on held-out subjects 26-51",
             "phrase_margin": verifier.PHRASE_MARGIN,
             "window_margin": verifier.WINDOW_MARGIN,
             **operating,

@@ -133,10 +133,11 @@ class PhraseStatusResponse(BaseModel):
 
 
 class StepUpVerifyRequest(BaseModel):
-    """Step-up with either the typing-signature phrase (preferred) or the PIN."""
+    """Step-up with either the typing-signature phrase (2 attempts) or the personal PIN."""
     session_id: str
     pin: str | None = Field(default=None, min_length=1, max_length=10, description="The user's personal step-up PIN")
     phrase_attempt: list[KeyEvent] | None = None
+    phrase_attempts: list[list[KeyEvent]] | None = Field(default=None, min_length=1, max_length=5)
 
 
 class OverrideLockRequest(BaseModel):

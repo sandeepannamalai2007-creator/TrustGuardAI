@@ -23,7 +23,7 @@ def _set(client, admin, **changes):
 def test_defaults_match_the_shipped_behaviour(client, admin):
     p = client.get("/admin/policy", headers=admin).json()
     assert p["accept_threshold"] == 50 and p["adaptive_threshold"] is False
-    assert (p["escalation_windows"], p["deescalation_windows"], p["max_step_up_failures"]) == (3, 2, 5)
+    assert (p["escalation_windows"], p["deescalation_windows"], p["max_step_up_failures"]) == (3, 2, 2)
     assert (p["max_failed_logins"], p["login_lockout_minutes"], p["session_timeout_minutes"]) == (5, 15, 60)
     assert p["updated_by"] is None
     assert p["limits"]["accept_threshold"] == [20, 90]
@@ -68,14 +68,15 @@ def test_sign_in_lockout_follows_policy(client, admin):
 
 
 def test_step_up_attempts_follow_policy(client, admin, db_session):
-    _set(client, admin, max_step_up_failures=2)
-    t = Typist(client, start_session(client, json={"user_id": "twotries"}).json())
-    for _ in range(5):
+    import profile_service
+    _set(client, admin, max_step_up_failures=3)
+    t = Typist(client, start_session(client, json={"user_id": "threetries"}).json())
+    for _ in range(profile_service.ENROLLMENT_WINDOWS):
         t.send()
     statuses = [client.post("/session/step-up/verify", json={"session_id": t.sid, "pin": "000000"},
-                            headers=t.headers).status_code for _ in range(2)]
-    assert statuses == [401, 423]
-    assert db_session.query(Student).filter_by(student_id="twotries").one().review_locked_at is not None
+                            headers=t.headers).status_code for _ in range(3)]
+    assert statuses == [401, 401, 423]
+    assert db_session.query(Student).filter_by(student_id="threetries").one().review_locked_at is not None
 
 
 def test_threshold_and_escalation_follow_policy(client, admin):

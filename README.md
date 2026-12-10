@@ -23,12 +23,14 @@ All numbers come from `python ml/benchmark.py`, using the standard protocol on t
 | Approach | EER | AUC |
 |---|---:|---:|
 | Previous core: one Isolation Forest trained on all users | 47.5% | 0.545 |
-| Per-user verifier on 7 free-text window features (continuous check) | 22.8% | 0.840 |
+| Previous per-user verifier (7D mean/SD windows) | 22.8% | 0.840 |
+| **Per-user verifier on 13 free-text window features (mean/SD + quantiles)** | **17.6%** | **0.884** |
 | **Per-user verifier on raw key-pair timings (typing-signature phrase)** | **9.5%** | **0.954** |
 
 - **Why per-user models:** a global anomaly detector only learns what *normal human* typing looks like, and an impostor is also a normal human. Verification needs a model **per user**.
 - **Sanity check:** 9.5% matches the published figure for this detector on this dataset (Killourhy & Maxion, 2009).
-- **Real operating point:** one fixed threshold, held-out users, 15 enrollment attempts. A single phrase attempt is wrongly accepted 33.8% of the time and wrongly rejected 19.0%. Because the template learns from accepted attempts, false accepts drop to **20.4% after 50 attempts** and **7.6% after ~185**.
+- **10-minute session impact (`benchmark.json`):** upgrading to 13D quantile windows, 15-window baseline enrollment with small-sample shrinkage, seeded EWMA trust smoothing, and 2-try × 2-repetition step-up cut genuine false challenges from **50.0% → 7.7%** (0% false locks) and lifted impostor takeovers locked out from **44.1% → 68.2%** (`9.0%` impostor step-up escapes vs `24.4%`).
+- **Phrase adaptation:** threshold 52, held-out users, 15 enrollment attempts: single-attempt FAR drops from **28.6%** to **16.2% after 50 attempts** and **5.6% after ~185** (and interactive step-up requires 2 consecutive matching attempts).
 
 <p align="center"><img src="ml/evaluation_results/det_curve.png" alt="Error trade-off curves: global model vs per-user models" width="520"></p>
 
@@ -40,29 +42,26 @@ All numbers come from `python ml/benchmark.py`, using the standard protocol on t
 graph TD
     A[Browser: key down/up timings] -->|every 5 s, JWT| B[FastAPI backend]
     B --> C{Baseline enrolled?}
-    C -->|no: first 5 windows| D[Build personal baseline]
-    C -->|yes| E[Per-user window verifier]
+    C -->|no: first 15 windows| D[Build personal baseline + MAD shrinkage]
+    C -->|yes| E[13D per-user window verifier + EWMA]
     E --> F[Bot checks: zero variance / low entropy]
     F --> G[Trust score 0-100]
     G --> H[State machine with hysteresis]
-    H -->|3 low windows| I[SUSPICIOUS -> HIGH_RISK -> LOCKED]
-    I --> J[Step-up: type your signature phrase or PIN]
-    J -->|matches your phrase template| K[Back to NORMAL]
+    H -->|3 low smoothed windows| I[SUSPICIOUS -> HIGH_RISK -> LOCKED]
+    I --> J[Step-up: type signature phrase 2x or PIN]
+    J -->|both match your phrase template| K[Back to NORMAL]
     G --> L[Hash-chained audit log + Prometheus metrics]
     B -.-> M[Global Isolation Forest: plausibility, monitoring only]
 ```
 
-1. **Continuous window check (passive).** Every 5 seconds the browser sends the raw press and release times of the keys typed since the last check, with a one-time nonce. The server checks the timings are physically possible, then computes 7 features over your last ~20 keystrokes:
-   - average and spread of hold times
-   - average and spread of flight times (gaps between keys)
-   - typing speed
-   - hold/flight ratio
-   - pause frequency
+1. **Continuous window check (passive).** Every 5 seconds the browser sends the raw press and release times of the keys typed since the last check, with a one-time nonce. The server checks the timings are physically possible, then computes 13 features over your last ~20 keystrokes:
+   - mean, standard deviation, and 10th/50th/90th percentiles of hold times and flight times
+   - active typing speed, hold/flight ratio, and pause frequency
 
-   These are scored against **your** baseline with a scaled-Manhattan verifier (`ml/verifier.py`). It is deliberately lenient: it rarely interrupts you, but it reacts to big changes such as a different person or a script.
-2. **Typing signature (active).** You type `trustguard` 15 times to enroll. The timing of every key and key pair becomes a personal template. At step-up, one attempt is checked against it, and accepted attempts refine the template.
-3. **State machine.** One noisy window changes nothing. Three low windows in a row escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`, and two good windows de-escalate. Zero-variance timing (scripted input) locks immediately, and only an admin can unlock.
-4. **Poisoning shield.** A window joins your baseline (up to 50 windows) only with high trust and similarity, in `NORMAL` state, after several good windows in a row. This stops an attacker from slowly teaching the profile their own rhythm.
+   These are scored against **your** baseline with a scaled-Manhattan verifier + small-sample prior shrinkage (`ml/verifier.py`) smoothed by a seeded EWMA (`alpha = 0.45`).
+2. **Typing signature (active).** You type `trustguard` 15 times to enroll. The timing of every key and key pair becomes a personal template. At step-up, **2 consecutive attempts** are checked against it (default `max_step_up_failures = 2`), and accepted attempts refine the template.
+3. **State machine.** One noisy window changes nothing. Three low smoothed windows in a row escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`, and two good smoothed windows de-escalate. Zero-variance timing (scripted input) locks immediately, and only an admin can unlock.
+4. **Poisoning shield.** A window joins your baseline (up to 50 windows) only with high trust and similarity (`>= 60%`), in `NORMAL` state, after consecutive good windows. This stops an attacker from slowly teaching the profile their own rhythm.
 
 Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
 
@@ -80,7 +79,7 @@ Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECIS
   - password sign-in and a personal step-up PIN, both hashed with scrypt
   - no user enumeration
   - 15-minute per-account lock after 5 wrong passwords
-- 🚨 **Security state machine** with hysteresis. 5 wrong step-up answers lock the session.
+- 🚨 **Security state machine** with seeded EWMA & hysteresis. 2 wrong step-up answers lock the session.
 - 🤖 **Bot detection** for zero-variance and low-entropy timing.
 - 🔐 **Session-scoped JWTs.** Every request checks that the token's user and session match.
 - 📋 **Tamper-evident audit log.** Events are linked with a SHA-256 hash chain, and there's a verification endpoint.
@@ -91,7 +90,7 @@ Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECIS
   - migrations on startup
   - one-click Render demo (`render.yaml`)
 - 🧪 **CI:**
-  - 132 Python tests, 8 student-app Node tests and 33 console Vitest tests
+  - 136 Python tests, 9 student-app Node tests and 33 console Vitest tests
   - Ruff, pip-audit, npm audit, Gitleaks and Trivy
   - a full Docker Compose smoke test
 
@@ -150,10 +149,10 @@ python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
 
 Open **http://127.0.0.1:8000/**: the API serves the dashboard itself. Then:
 
-1. Click **Create account** (user ID, password, step-up PIN), then **Start Session**. Type normally in the workstation box for about 30 seconds; the first 5 windows build your baseline.
+1. Click **Create account** (user ID, password, step-up PIN), then **Start Session**. Type normally in the workstation box for about 75 seconds; the first 15 windows build your baseline.
 2. In **Typing Signature**, type `trustguard` 15 times to enroll your phrase template.
 3. Let someone else type, or use the **Erratic Attacker** / **Script Bot** simulator, and watch the trust score and state react.
-4. When the step-up dialog appears, type your phrase (or enter your PIN) to restore the session.
+4. When the step-up dialog appears, type your phrase twice in a row (or enter your PIN) to restore the session.
 
 **Proctor console** (React, in `web/`). Build it once and the API serves it at **http://127.0.0.1:8000/console/**. Sign in with the admin PIN (`1234` in development):
 

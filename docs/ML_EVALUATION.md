@@ -26,8 +26,9 @@ The Equal Error Rate (EER: the point where false accepts = false rejects) and RO
 |---|---|---|---:|---:|
 | previous | Global Isolation Forest trained on all users | 7D window | 47.5% ± 16.9 | 0.545 |
 | previous | 0.7 × global IF + 0.3 × personal profile | 7D window | 43.2% ± 15.8 | 0.609 |
-| **current** | **Per-user scaled Manhattan** | **7D window** | **22.8% ± 11.2** | **0.840** |
+| previous | Per-user scaled Manhattan | 7D window | 22.8% ± 11.2 | 0.840 |
 | rejected | Per-user scaled Manhattan × global "plausibility gate" | 7D window | 25.0% ± 11.1 | 0.820 |
+| **current** | **Per-user scaled Manhattan** | **13D window (quantiles)** | **17.6% ± 9.9** | **0.884** |
 | alternative | Per-user Mahalanobis | 31D phrase timings | 11.0% ± 6.4 | 0.946 |
 | alternative | Per-user Isolation Forest | 31D phrase timings | 8.7% ± 6.6 | 0.963 |
 | **current** | **Per-user scaled Manhattan** | **31D phrase timings** | **9.5% ± 7.0** | **0.954** |
@@ -37,57 +38,62 @@ The Equal Error Rate (EER: the point where false accepts = false rejects) and RO
 **Findings**
 
 1. **A global model cannot verify identity.** An Isolation Forest trained on everyone's typing learns what *normal human typing* looks like. An impostor is also a normal human, so it performs close to chance (47.5% EER). This model previously supplied 70% of the trust score.
-2. **Verification needs a model per user.** The same 7 window features scored with each user's own template cut the EER in half (22.8%).
+2. **Verification needs a model per user — and quantiles beat mean/SD alone.** Adding 10th/50th/90th dwell and flight percentiles (13D) cuts passive window EER from **22.8%** (7D) to **17.6%** (`AUC 0.884`), still without capturing key identities.
 3. **Mixing the global model back in only hurts.** Both the old 70/30 blend and a gentler "plausibility gate" were worse than the personal score alone. The global model is therefore shown on the dashboard for monitoring and has no effect on trust or security state.
-4. **Raw key-pair timings are far more identifying than window averages** (9.5% vs 22.8%). Averaging throws away *how* you type each key pair, and that is the biometric. TrustGuard uses these timings for the typing-signature phrase (enrollment and step-up).
+4. **Raw key-pair timings are far more identifying than window statistics** (9.5% vs 17.6%). Averaging throws away *how* you type each key pair, and that is the biometric. TrustGuard uses these timings for the typing-signature phrase (enrollment and step-up).
 5. Scaled Manhattan reproduces the published result for this detector (Killourhy & Maxion report 9.6%), which is a useful check that the protocol is implemented correctly. A per-user Isolation Forest is slightly better (8.7%), but scaled Manhattan was chosen because it:
    - is deterministic,
    - is stable with few enrollment samples,
    - stores as a small JSON template instead of a pickle,
    - explains every score feature by feature.
 
-## 2. Real operating point (one fixed threshold, few enrollment samples)
+## 2. Real operating point and 10-minute session simulation
 
-The per-subject EER above uses the best threshold *for each subject* and 200 enrollment samples. A deployed system has one threshold and asks for far fewer samples. The production verifier (`ml/verifier.py`) calibrates each template by its own leave-one-out distances and accepts at similarity ≥ 50. Its two margin parameters were tuned on subjects 1–25. The table reports **held-out subjects 26–51 only**.
+The per-subject EER above uses the best threshold *for each subject* and 200 enrollment samples. A deployed system has one threshold and asks for far fewer samples. The production verifier (`ml/verifier.py`) calibrates each template by leave-one-out distances (with Bayesian scale shrinkage toward a dev-split prior MAD for 13D windows) and accepts at similarity ≥ 50 (window) or ≥ 52 (phrase). Margins and priors were tuned on subjects 1–25; tables report **held-out subjects 26–51 only**.
 
 | Check | Enrollment samples | False accept | False reject |
 |---|---:|---:|---:|
-| Typing-signature phrase (step-up) | 10 | 36.6% | 21.7% |
-| | **15** (what the UI collects) | **33.8%** | **19.0%** |
-| | 20 | 30.5% | 21.0% |
-| | 50 | 23.8% | 19.2% |
-| | 200 | 23.5% | 5.3% |
-| Free-text window (continuous) | 10 | 67.3% | 38.8% |
-| | 15 | 68.0% | 22.8% |
-| | 20 | 67.8% | 18.8% |
-| | 50 | 65.0% | 11.4% |
-| | 200 | 64.3% | 0.5% |
+| Typing-signature phrase (single attempt, thr 52) | 10 | 31.9% | 28.2% |
+| | **15** (UI collects 15; step-up asks for 2x) | **28.6%** | **26.9%** |
+| | 20 | 25.7% | 28.3% |
+| | 50 | 19.9% | 24.1% |
+| | 200 | 19.3% | 7.0% |
+| Free-text window (13D + prior shrinkage, thr 50) | 10 | 62.0% | 27.1% |
+| | **15** (initial window baseline) | **60.1%** | **16.3%** |
+| | 20 | 57.4% | 13.5% |
+| | 50 | 52.1% | 11.7% |
+| | 200 | 53.0% | 0.7% |
 
-**Per-student threshold shift (off by default).** On top of the policy threshold (default 50), `profile_matcher.compute_adaptive_threshold` can shift each student's threshold by up to ±15 points (stricter for steady typists, more lenient for variable typists). Evaluated on the 7D CMU window task across held-out subjects 26–51 (`n=200` enrollment windows), shifting thresholds this way raised false accepts from **64.3%** (fixed threshold 50) to **66.1%** while barely changing false rejects (**0.4%** vs **0.5%**), because most users' window variance shifts their threshold downward. `adaptive_threshold` therefore ships **off (`false`)** by default, and admins can still toggle it under Settings / `PUT /admin/policy`.
+**Per-student threshold shift (off by default).** On top of the policy threshold (default 50), `profile_matcher.compute_adaptive_threshold` can shift each student's threshold by up to ±15 points. Evaluated on 13D CMU windows across held-out subjects 26–51 (`n=200` enrollment windows), shifting thresholds raised false accepts from **53.0%** (fixed threshold 50) to **55.9%** while barely shifting false rejects (**0.5%** vs **0.7%**). `adaptive_threshold` therefore ships **off (`false`)** by default, and admins can still toggle it under Settings / `PUT /admin/policy`.
 
-**Adaptive phrase template.** In the app, every accepted step-up attempt is added to the user's phrase template, which is then refitted (newest 60 kept). Simulated on held-out subjects: enroll on 15 attempts, then feed the next attempts from the same early sessions through the verifier, then test on later days.
+**Adaptive phrase template.** Every accepted step-up attempt is added to the user's phrase template (newest 60 kept). Simulated at threshold 52 from 15 initial samples:
 
-| Attempts after enrollment | False accept | False reject |
+| Attempts after enrollment | Single-attempt FAR | Single-attempt FRR |
 |---:|---:|---:|
-| 0 (static template) | 33.8% | 19.0% |
-| 20 | 22.5% | 24.2% |
-| 50 | 20.4% | 19.6% |
-| ~185 | 7.6% | 15.8% |
+| 0 (static template) | 28.6% | 26.9% |
+| 20 | 18.1% | 30.5% |
+| 50 | 16.2% | 25.7% |
+| ~185 | 5.6% | 22.5% |
 
-The trade-off: an impostor attempt that happens to be accepted is learned too. That's why re-enrollment is only allowed from a `NORMAL` session.
+The trade-off: an impostor attempt that happens to be accepted is learned too. That's why re-enrollment is only allowed from a `NORMAL` session and step-up requires 2 consecutive passing attempts (`max_step_up_failures = 2`).
 
-**How to read this**
+### End-to-end 10-minute takeover simulation (`session_takeover_10min`)
 
-- **Single attempts are noisy, especially across days.** With 15 enrollment attempts, one typed phrase is wrongly accepted about a third of the time and wrongly rejected about a fifth of the time. More data helps a lot. That's why the phrase template adapts (table above), and why the free-text window baseline adds trusted windows that pass the poisoning shield (up to 50).
-- **The continuous window check is deliberately lenient** (low false rejects, high false accepts). It is a cheap, passive signal whose job is to notice large changes, like a different person or a scripted bot, without interrupting the real user. When three windows in a row look wrong, the state machine asks for the stronger, active phrase check instead of locking the user out.
-- **These numbers are why TrustGuard is a continuous-verification layer, not a replacement for passwords or MFA.**
+Single-window FAR/FRR misses how enrollment size, state hysteresis, and step-up retries interact over time. Simulating **120 windows (10 minutes at 5 s/window)** per genuine user and across **15 random impostor takeovers per held-out subject** shows why the defaults were hardened (`benchmark.json`):
+
+| Configuration (10-min simulation) | Impostors challenged | Impostor passed step-up | Impostors locked out | Genuine challenged | Genuine locked |
+|---|---:|---:|---:|---:|---:|
+| **Legacy defaults** (`7D`, 5 enroll windows, `WINDOW_MARGIN=3.5`, consecutive streak, 5 single step-up tries @ 50) | 59.5% | 24.4% | 44.1% | 50.0% | 0.0% |
+| **Hardened defaults** (`13D`, 15 enroll windows + shrinkage, `WINDOW_MARGIN=2.9`, seeded EWMA, 2 tries × 2 phrase attempts @ 52) | **71.5%** | **9.0%** | **68.2%** | **7.7%** | **0.0%** |
+
+**How to read this:**
+- Increasing baseline windows (`5 → 15`) and shrinking small-sample variance toward the dev prior cut genuine false challenges from **50.0% → 7.7%**.
+- Smoothing trust via seeded EWMA (`alpha=0.45`), upgrading to 13D quantiles, and requiring 2 consecutive phrase attempts with `max_step_up_failures=2` cut impostor step-up escapes from **24.4% → 9.0%** and lifted takeovers locked out from **44.1% → 68.2%**.
+- Even with these fixes, **~31.8% of simulated impostors** finish 10 minutes without getting locked if their overall typing speed/cadence resembles the genuine user—because coarse key-identity-free summary timings overlap across people. Periodic active phrase spot-checks or MFA/proctor oversight remain necessary in high-stakes exams.
 
 ## 3. Feature consistency (train vs. serve)
 
-The 7D window features are defined once in `ml/features.py` and mirrored in the browser by `windowFeatures()` in `frontend/modules/capture.js`. `ml/test_features.py` and `frontend/test_modules.test.js` check that both produce identical values for the same key timings. Two earlier mismatches were fixed:
-
-- **Pause feature:** the browser never sent it, so it was always 0 in production but 0–9 in training. It is now sent as `pause_frequency` (pauses per 10 key transitions).
-- **Typing speed:** in production it was computed from hold times only, about 2× higher than in training. It is now keys / (holds + flights) in both places.
+The 13D window features are defined once in `ml/features.py` (with the first 7 matching `PLAUSIBILITY_FEATURES` for the monitoring Isolation Forest and `frontend/modules/capture.js` mirrored live display). `ml/test_features.py` checks that `cmu_window_features()` and `window_features_from_timings()` match identically across all 13 dimensions for the same key timings.
 
 ## 4. Limitations
 

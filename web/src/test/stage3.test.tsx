@@ -155,7 +155,7 @@ const policy: Policy = {
   adaptive_threshold: false,
   escalation_windows: 3,
   deescalation_windows: 2,
-  max_step_up_failures: 5,
+  max_step_up_failures: 2,
   max_failed_logins: 5,
   login_lockout_minutes: 15,
   session_timeout_minutes: 60,

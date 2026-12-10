@@ -62,6 +62,7 @@ class Settings(BaseSettings):
         "null"
     ]
     RATE_LIMIT_START: str = "15/minute"
+    RATE_LIMIT_FEATURES: str = "60/minute"
     RATE_LIMIT_HISTORY: str = "10/minute"
     RATE_LIMIT_AUTH: str = "5/minute"
     RATE_LIMIT_ADMIN_OVERRIDE: str = "10/minute"

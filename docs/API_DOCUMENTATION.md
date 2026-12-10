@@ -54,11 +54,11 @@ If the student's previous active or recently ended session remained in `SUSPICIO
 
 **Error Codes:**
 - `401 Unauthorized` — `"Invalid user ID or password"`. The message and response time are the same whether or not the user exists.
-- `423 Locked` — The account is locked for review because one of its sessions was LOCKED (scripted typing, trust low through every risk level, 5 failed step-ups, or an admin lock). Returned only after the password is verified, so it doesn't reveal that an account exists. Only an admin can clear it (`POST /admin/accounts/unlock` or `POST /session/override/unlock`).
+- `423 Locked` — The account is locked for review because one of its sessions was LOCKED (scripted typing, trust low through every risk level, failed step-ups reaching `max_step_up_failures`, or an admin lock). Returned only after the password is verified, so it doesn't reveal that an account exists. Only an admin can clear it (`POST /admin/accounts/unlock` or `POST /session/override/unlock`).
 - `429 Too Many Requests` — Either the per-IP rate limit, or the account is locked for 15 minutes after 5 wrong passwords in a row (`"Too many failed sign-in attempts. Try again in N minutes."`).
 
 ## `POST /session/features`
-Submits the raw key timings typed since the previous window (sent every 5 seconds). **The server computes the features**; the browser never sends averages it could fake.
+Submits the raw key timings typed since the previous window (sent every 5 seconds; rate-limited by `RATE_LIMIT_FEATURES`, default `60/minute`). **The server computes the features**; the browser never sends averages it could fake.
 
 **Headers:**
 - `Authorization: Bearer <token>`: Required. The JWT token received from `POST /session/start`.
@@ -83,14 +83,14 @@ The server (`backend/timing_window.py`):
 1. Rejects the request with `409` unless `nonce` is the one it issued last time, so a captured request can't be replayed.
 2. Ignores keys pressed before the last accepted key, so old keys can't be re-sent under a fresh nonce.
 3. Rejects the window with `422` (and an `implausible_timings` audit entry) if a key is released before it is pressed, if the keys cover more time than has passed since the last window (plus 1.5 s), or if they arrive faster than 25 keys per second. The nonce is burned, so the client must sign in again.
-4. Keeps a rolling buffer of the last 20 keys from the last 30 s and computes the 7 window features with `ml/features.py`, the same code the benchmark uses:
+4. Keeps a rolling buffer of the last 20 keys from the last 30 s and computes 13 window features with `ml/features.py` (mean, SD, 10th/50th/90th percentiles for hold and flight times, active typing speed, hold/flight ratio, and pause frequency):
    - `typing_speed_cps` — keys / (sum of hold times + sum of gaps), i.e. speed while actively typing.
    - `pause_frequency` — gaps longer than 200 ms, per 10 key transitions (0–10).
    - Gaps over 2 s and holds over 2 s are left out as breaks.
 
 A window with no new keys returns `insufficient_data` and leaves the security state unchanged.
 
-The first 5 usable windows enroll the user's baseline. After that, each window is scored by the user's own verifier (`trust_score`, 50 = accept/reject boundary); 3 consecutive low windows escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`.
+The first 15 usable windows enroll the user's baseline. After that, each window is scored by the user's own verifier (with small-sample Bayesian MAD shrinkage toward the dev prior); a seeded EWMA of window `trust_score` drives escalation across `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED` after `escalation_windows` (default 3) low readings.
 
 **Response Schema:**
 ```json
@@ -110,10 +110,10 @@ The first 5 usable windows enroll the user's baseline. After that, each window i
 - `409 Conflict` — stale or replayed nonce. Sign in again.
 - `422 Unprocessable Entity` — malformed payload, or key timings that can't come from a person typing.
 
-`plausibility_score` comes from a global model trained on all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
+`plausibility_score` comes from a global model trained on the first 7 window features across all users. It is informational only and does not affect `trust_score` (see `docs/ML_EVALUATION.md`).
 
 ## `POST /session/end`
-Signs out of a monitored session (`{"session_id": "..."}`, user bearer token). The session stops counting as active on the dashboard.
+Signs out of a monitored session (`{"session_id": "..."}`, user bearer token; rate-limited by `RATE_LIMIT_START`). The session stops counting as active on the dashboard.
 
 ## Proctor dashboard (read-only)
 All need an admin bearer token from `POST /admin/login`; a student token gets `403`. Live session state comes from the `exam_sessions` table, which monitoring updates on every window. A session counts as **active** until it signs out or sends nothing for 2 minutes.
@@ -129,16 +129,19 @@ All need an admin bearer token from `POST /admin/login`; a student token gets `4
 | `GET /admin/audit/export?action=&q=` | CSV of up to 10,000 audit entries with each entry's hash. Needs the `X-Admin-PIN` header; cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run them as formulas. The export is itself audit-logged. |
 | `GET /admin/students?q=` | Accounts with enrollment status (`NOT_STARTED`, `ENROLLING`, `COMPLETE`), baseline windows, signature samples, account lock and last session time. |
 
+## `POST /admin/retention/clean`
+Deletes expired enrollment buffers and trust logs according to `enrollment_retention_days` / `trust_log_retention_days`. Requires an admin bearer token and `X-Admin-PIN` header; writes a `retention_cleanup` event to the audit chain.
+
 ## Security policy
 `GET /admin/policy` (admin token) returns the rules in force, who changed them last and when, and the allowed range for each. `PUT /admin/policy` changes them. It needs the admin token **and** `admin_pin` in the body, takes only the settings to change, rejects unknown settings, and writes one `policy_update` audit entry listing each `old -> new` value. Changes apply to the next window, step-up or sign-in.
 
 | Setting | Default | Range | Effect |
 |---|---|---|---|
-| `accept_threshold` | 50 | 20–90 | A window scoring below this counts as low trust |
-| `adaptive_threshold` | false | – | Shift the threshold ±15 per student by how steady their typing is (evaluated on CMU windows; off by default; see `docs/ML_EVALUATION.md`) |
-| `escalation_windows` | 3 | 1–10 | Low windows in a row to move up one state |
-| `deescalation_windows` | 2 | 1–10 | Good windows in a row to move down one state |
-| `max_step_up_failures` | 5 | 1–10 | Failed step-ups before the session and account lock |
+| `accept_threshold` | 50 | 20–90 | A smoothed window score below this counts as low trust |
+| `adaptive_threshold` | false | – | Shift the threshold ±15 per student by how steady their typing is (off by default; see `docs/ML_EVALUATION.md`) |
+| `escalation_windows` | 3 | 1–10 | Low smoothed windows in a row to move up one state |
+| `deescalation_windows` | 2 | 1–10 | Good smoothed windows in a row to move down one state |
+| `max_step_up_failures` | 2 | 1–10 | Failed step-ups before the session and account lock |
 | `max_failed_logins` | 5 | 3–20 | Wrong passwords before sign-in pauses |
 | `login_lockout_minutes` | 15 | 1–1440 | Length of that pause |
 | `session_timeout_minutes` | 60 | 10–720 | Lifetime of tokens issued at sign-in |
@@ -195,14 +198,17 @@ Returns the health status of the API.
 ---
 
 ## `POST /session/step-up/verify`
-Step-up re-authentication. Send **either** one attempt at the user's typing-signature phrase (verified against their personal template) **or** the user's own step-up PIN (set at registration). Resets the session to `NORMAL` on success. After 5 failed attempts the session is `LOCKED`, and only an administrator can unlock it.
+Step-up re-authentication. Send **either** two consecutive attempts at the user's typing-signature phrase (`phrase_attempts`, each scored ≥ 52 against their personal template) **or** the user's own step-up PIN (set at registration). Resets the session, `trust_ewma`, and rolling buffers back to `NORMAL` on success. After `max_step_up_failures` failed tries (default 2) the session is `LOCKED`, and only an administrator can unlock it.
 
 **Request Schema:**
 ```json
 {
   "session_id": "string (UUID)",
-  "phrase_attempt": [{"key": "t", "down": 1000.0, "up": 1092.4}, "... one entry per key ..."],
-  "pin": "string (alternative to phrase_attempt)"
+  "phrase_attempts": [
+    [{"key": "t", "down": 1000.0, "up": 1092.4}, "... one entry per key ..."],
+    [{"key": "t", "down": 3100.0, "up": 3190.1}, "... second consecutive attempt ..."]
+  ],
+  "pin": "string (alternative to phrase_attempts)"
 }
 ```
 
@@ -212,15 +218,15 @@ Step-up re-authentication. Send **either** one attempt at the user's typing-sign
   "status": "success",
   "message": "Step-Up verification successful. Workstation status restored to NORMAL.",
   "security_state": "NORMAL",
-  "method": "typing signature (similarity 78.3)"
+  "method": "typing signature (2x avg 78.3)"
 }
 ```
 
 **Error Codes:**
 - `401 Unauthorized` — Typing signature did not match, or wrong PIN.
-- `423 Locked` — The session is locked (5 failed attempts, or escalated by the state machine). An administrator must unlock it.
-- `409 Conflict` — `phrase_attempt` sent but the user has no typing signature enrolled.
-- `422 Unprocessable Entity` — Neither field sent, or the attempt does not spell the phrase / has implausible timings.
+- `423 Locked` — The session is locked (failed attempts reaching policy limit, or escalated by the state machine). An administrator must unlock it.
+- `409 Conflict` — `phrase_attempts` sent but the user has no typing signature enrolled.
+- `422 Unprocessable Entity` — Missing credential, legacy single `phrase_attempt` sent instead of 2 `phrase_attempts`, or malformed/implausible timings.
 
 ## `GET /biometrics/phrase/status`
 Whether the session's user has a typing signature enrolled.

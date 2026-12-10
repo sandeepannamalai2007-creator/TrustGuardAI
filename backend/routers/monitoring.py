@@ -9,6 +9,7 @@ import timing_window
 from api_models import FeatureResponse, SessionEndRequest, TimingWindowRequest
 from audit_service import record_audit_event
 from auth import verify_session_token
+from config import settings
 from database import get_db
 from deps import client_ip, get_owned_session
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -16,6 +17,7 @@ from metrics import metrics_collector
 from policy import get_policy
 from profile_matcher import compare_with_profile, compute_adaptive_threshold
 from profile_service import ENROLLMENT_WINDOWS, update_student_profile
+from rate_limit import limiter
 from session_manager import delete_session, save_session
 from sqlalchemy.orm import Session
 from trust_engine import (
@@ -61,17 +63,18 @@ def _lock_account(db: Session, session: dict, session_id: str, reason: str, ip: 
 
 
 @router.post("/session/features", response_model=FeatureResponse)
+@limiter.limit(settings.RATE_LIMIT_FEATURES)
 def receive_features(
-    request: TimingWindowRequest,
-    http_request: Request,
+    request: Request,
+    payload: TimingWindowRequest,
     db: Session = Depends(get_db),
     token_payload: dict = Depends(verify_session_token),
 ):
-    session = get_owned_session(request.session_id, token_payload)
+    session = get_owned_session(payload.session_id, token_payload)
 
     # Each window must carry the nonce issued with the previous answer, so a captured
     # request can't be replayed.
-    if not timing_window.nonce_matches(session, request.nonce):
+    if not timing_window.nonce_matches(session, payload.nonce):
         raise HTTPException(status_code=409, detail="Stale or replayed window. Start a new session.")
 
     current_state = session.get("security_state", "NORMAL")
@@ -85,24 +88,24 @@ def receive_features(
 
     now = timing_window.clock()
     try:
-        features = timing_window.ingest(session, [(k.down, k.up) for k in request.keys], now)
+        features = timing_window.ingest(session, [(k.down, k.up) for k in payload.keys], now)
     except timing_window.ImplausibleTimings as e:
         timing_window.issue_nonce(session, now)  # burn the nonce: no retrying the same window
-        save_session(request.session_id, session)
+        save_session(payload.session_id, session)
         record_audit_event(db=db, actor=session["user_id"], action="implausible_timings",
-                           target=request.session_id, result="FAILURE", details=str(e),
-                           ip_address=client_ip(http_request))
+                           target=payload.session_id, result="FAILURE", details=str(e),
+                           ip_address=client_ip(request))
         raise HTTPException(status_code=422, detail=f"Rejected key timings: {e}") from e
 
-    features["avg_mouse_velocity_px_s"] = request.avg_mouse_velocity_px_s
-    features["click_count"] = request.click_count
+    features["avg_mouse_velocity_px_s"] = payload.avg_mouse_velocity_px_s
+    features["click_count"] = payload.click_count
     features["session_duration_s"] = max(0.0, now - session.get("started_at", now))
     next_nonce = timing_window.issue_nonce(session, now)
 
     # No new keystrokes (the user paused) or too few overall: keep the current state
     # rather than re-scoring the same buffered keys again.
     if features["new_keys"] == 0 or not has_usable_biometric_signal(features):
-        save_session(request.session_id, session)
+        save_session(payload.session_id, session)
         crud.touch_exam_session(db, session.get("exam_session_id"))
         return FeatureResponse(
             status="insufficient_data",
@@ -120,7 +123,7 @@ def receive_features(
     # can never become someone's baseline.
     if looks_scripted(features):
         session["security_state"] = "LOCKED"
-        save_session(request.session_id, session)
+        save_session(payload.session_id, session)
         crud.touch_exam_session(db, session.get("exam_session_id"), state="LOCKED", trust=0.0,
                                 explanations=["Key hold and gap times barely vary: scripted typing."])
         # Record the 0 so the session's trust history shows the drop (the profile's
@@ -128,9 +131,9 @@ def receive_features(
         crud.create_trust_log(db=db, session_id=session["exam_session_id"], trust_score=0.0, decision_score=0.0,
                               avg_dwell=features["avg_dwell_time_ms"], avg_flight=features["avg_flight_time_ms"],
                               typing_speed=features["typing_speed_cps"],
-                              avg_mouse_velocity=request.avg_mouse_velocity_px_s)
-        _lock_account(db, session, request.session_id, "Scripted typing detected (near-constant key timing)",
-                      client_ip(http_request))
+                              avg_mouse_velocity=payload.avg_mouse_velocity_px_s)
+        _lock_account(db, session, payload.session_id, "Scripted typing detected (near-constant key timing)",
+                      client_ip(request))
         return FeatureResponse(
             status="locked",
             message="Workstation Locked: typing timing is too regular to come from a person.",
@@ -153,7 +156,7 @@ def receive_features(
         )
         if profile is None or profile.enrollment_status == "ENROLLING":
             count = profile.enrollment_count if profile else 1
-            save_session(request.session_id, session)
+            save_session(payload.session_id, session)
             crud.touch_exam_session(db, session.get("exam_session_id"),
                                     explanations=[f"Enrolling: {count} of {ENROLLMENT_WINDOWS} baseline windows."])
             return FeatureResponse(
@@ -192,12 +195,12 @@ def receive_features(
         )
 
     step_up = is_step_up_required(session)
-    save_session(request.session_id, session)
+    save_session(payload.session_id, session)
     crud.touch_exam_session(db, session.get("exam_session_id"), state=new_state, trust=trust_score,
                             low_windows=session.get("low_trust_count", 0), explanations=explanations)
     if new_state == "LOCKED" and current_state != "LOCKED":
-        _lock_account(db, session, request.session_id, "Trust stayed below the threshold through every risk level",
-                      client_ip(http_request))
+        _lock_account(db, session, payload.session_id, "Trust stayed below the threshold through every risk level",
+                      client_ip(request))
     crud.create_trust_log(
         db=db,
         session_id=session["exam_session_id"],
@@ -229,16 +232,17 @@ def receive_features(
 
 
 @router.post("/session/end")
+@limiter.limit(settings.RATE_LIMIT_START)
 def end_session(
-    request: SessionEndRequest,
-    http_request: Request,
+    request: Request,
+    payload: SessionEndRequest,
     db: Session = Depends(get_db),
     token_payload: dict = Depends(verify_session_token),
 ):
     """Sign out of a monitored session (the dashboard then stops counting it as active)."""
-    session = get_owned_session(request.session_id, token_payload)
+    session = get_owned_session(payload.session_id, token_payload)
     crud.touch_exam_session(db, session.get("exam_session_id"), ended=True)
-    delete_session(request.session_id)
-    record_audit_event(db=db, actor=session["user_id"], action="session_end", target=request.session_id,
-                       result="SUCCESS", details="Signed out.", ip_address=client_ip(http_request))
+    delete_session(payload.session_id)
+    record_audit_event(db=db, actor=session["user_id"], action="session_end", target=payload.session_id,
+                       result="SUCCESS", details="Signed out.", ip_address=client_ip(request))
     return {"status": "ended"}

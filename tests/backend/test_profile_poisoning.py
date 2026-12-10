@@ -29,8 +29,9 @@ def test_profile_poisoning_resistance():
         # Clean existing enrollment buffer
         crud.clear_enrollment_buffer(db, student.id)
 
-        # Complete 5 Enrollment Windows to establish baseline (100.0ms dwell time)
-        for _ in range(5):
+        # Complete enrollment windows to establish baseline (100.0ms dwell time)
+        import profile_service
+        for _ in range(profile_service.ENROLLMENT_WINDOWS):
             updated_init = update_student_profile(
                 db=db,
                 student_id=student.id,

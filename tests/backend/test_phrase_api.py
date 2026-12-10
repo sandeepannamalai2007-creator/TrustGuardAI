@@ -76,20 +76,24 @@ def test_step_up_accepts_owner_and_rejects_other_typist(client):
 
     rng = np.random.default_rng(99)
     ok = client.post("/session/step-up/verify",
-                     json={"session_id": sid, "phrase_attempt": _attempt(owner, rng)}, headers=h)
+                     json={"session_id": sid, "phrase_attempts": [_attempt(owner, rng), _attempt(owner, rng)]}, headers=h)
     assert ok.status_code == 200, ok.text
     assert ok.json()["method"].startswith("typing signature")
 
     other = client.post("/session/step-up/verify",
-                        json={"session_id": sid, "phrase_attempt": _attempt(_typist(7), rng)}, headers=h)
+                        json={"session_id": sid, "phrase_attempts": [_attempt(_typist(7), rng), _attempt(_typist(7), rng)]}, headers=h)
     assert other.status_code == 401
+
+    legacy_single = client.post("/session/step-up/verify",
+                                json={"session_id": sid, "phrase_attempt": _attempt(owner, rng)}, headers=h)
+    assert legacy_single.status_code == 422
 
 
 def test_step_up_phrase_without_enrollment(client):
     sid, h = _start(client)
     rng = np.random.default_rng(0)
     r = client.post("/session/step-up/verify",
-                    json={"session_id": sid, "phrase_attempt": _attempt(_typist(1), rng)}, headers=h)
+                    json={"session_id": sid, "phrase_attempts": [_attempt(_typist(1), rng), _attempt(_typist(1), rng)]}, headers=h)
     assert r.status_code == 409
 
 
@@ -120,10 +124,14 @@ def test_confident_step_up_attempts_refine_the_template(client, db_session):
     rng = np.random.default_rng(42)
     accepted = 0
     for _ in range(3):
-        r = client.post("/session/step-up/verify", json={"session_id": sid, "phrase_attempt": _attempt(owner, rng)}, headers=h)
+        r = client.post(
+            "/session/step-up/verify",
+            json={"session_id": sid, "phrase_attempts": [_attempt(owner, rng), _attempt(owner, rng)]},
+            headers=h,
+        )
         accepted += r.status_code == 200
     db_session.expire_all()
     row = crud.get_phrase_template(db_session, student.id)
     assert accepted >= 1
-    assert 12 < row.n_samples <= 12 + accepted
+    assert 12 < row.n_samples <= 12 + 2 * accepted
     assert len(json.loads(row.samples)) == row.n_samples

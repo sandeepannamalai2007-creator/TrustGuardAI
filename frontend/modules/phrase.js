@@ -139,24 +139,35 @@ export function initPhraseEnrollment(getSessionId, getAccessToken) {
 }
 
 // -----------------------------------------------------------------------
-// Step-up by typing the phrase
+// Step-up by typing the phrase (2 consecutive attempts)
 // -----------------------------------------------------------------------
+export const STEP_UP_REPS = 2;
+
 export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess, onLocked = () => {}) {
     const input = document.getElementById("stepUpPhraseInput");
     const msg = document.getElementById("stepUpErrorMsg");
     if (!input) return;
 
+    let attempts = [];
+
     attachPhraseRecorder(input, () => currentPhrase, {
         onReset: (reason) => { if (msg) msg.textContent = reason; },
         onAttempt: async (attempt) => {
+            attempts.push(attempt);
+            if (attempts.length < STEP_UP_REPS) {
+                if (msg) msg.textContent = `Attempt ${attempts.length}/${STEP_UP_REPS} captured — type "${currentPhrase}" once more to verify.`;
+                return;
+            }
+            const submitted = attempts.splice(0, attempts.length);
             if (msg) msg.textContent = "Verifying typing signature…";
             try {
-                const res = await apiVerifyStepUpPhrase(getSessionId(), attempt, getAccessToken());
+                const res = await apiVerifyStepUpPhrase(getSessionId(), submitted, getAccessToken());
                 if (msg) msg.textContent = "";
                 logTelemetry(`[STEP-UP AUTH] Verified by ${res.method}. Trust state restored.`, "success");
                 updateLiveStatus("Step-Up verification successful. Normal security status restored.");
                 onSuccess();
             } catch (err) {
+                attempts = [];
                 if (msg) msg.textContent = "❌ " + err.message;
                 logTelemetry("Step-Up typing verification failed: " + err.message, "danger");
                 if (err.status === 423) onLocked();   // too many wrong attempts

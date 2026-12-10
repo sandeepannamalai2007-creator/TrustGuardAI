@@ -72,7 +72,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { key: "accept_threshold", label: "Accept threshold", help: "A typing window scoring below this counts as low trust." },
       { key: "escalation_windows", label: "Low windows before stepping up a state", help: "Normal to Suspicious to High risk to Locked." },
       { key: "deescalation_windows", label: "Good windows before stepping down", help: "Locked never steps down on its own; an admin must unlock it." },
-      { key: "max_step_up_failures", label: "Step-up tries before lock", help: "Typing-signature and PIN attempts together. Reaching it locks the session and the account." },
+      { key: "max_step_up_failures", label: "Step-up tries before lock", help: "Typing-signature (2x phrase) and PIN attempts together (default 2). Reaching it locks the session and the account." },
     ],
   },
   {

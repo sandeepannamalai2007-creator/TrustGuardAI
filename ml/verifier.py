@@ -39,7 +39,15 @@ import numpy as np
 MIN_ENROLLMENT_SAMPLES = 5
 DEFAULT_QUANTILE = 0.5
 PHRASE_MARGIN = 1.85
-WINDOW_MARGIN = 3.5
+WINDOW_MARGIN = 2.9
+# Median per-feature MAD across CMU tuning subjects 1-25 for the 13D window vector.
+# Shrinking small-n per-user scales toward this prior prevents early baselines from
+# collapsing d_ref and over-challenging genuine students while fading out as n -> 50.
+WINDOW_PRIOR_SCALE = (
+    4.7801, 3.434, 40.2639, 51.1204, 0.6284, 0.1279, 0.9362,
+    5.555, 5.5287, 7.8691, 13.6595, 27.5498, 94.1691,
+)
+WINDOW_PRIOR_WEIGHT = 10.0
 # Spread floors stop a feature that happened to be nearly constant during
 # enrollment from dominating the distance.
 RELATIVE_SCALE_FLOOR = 0.05
@@ -66,11 +74,19 @@ class Template:
         )
 
 
-def _center_scale(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def _center_scale(
+    X: np.ndarray,
+    prior_arr: np.ndarray | None = None,
+    prior_weight: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
     mean = X.mean(axis=0)
     mad = np.abs(X - mean).mean(axis=0)
     floor = np.maximum(RELATIVE_SCALE_FLOOR * np.abs(mean), ABSOLUTE_SCALE_FLOOR)
-    return mean, np.maximum(mad, floor)
+    scale = np.maximum(mad, floor)
+    if prior_arr is not None and prior_weight > 0.0:
+        w = len(X) / (len(X) + prior_weight)
+        scale = w * scale + (1.0 - w) * prior_arr
+    return mean, scale
 
 
 def _distance(mean: np.ndarray, scale: np.ndarray, X: np.ndarray) -> np.ndarray:
@@ -78,7 +94,13 @@ def _distance(mean: np.ndarray, scale: np.ndarray, X: np.ndarray) -> np.ndarray:
     return (np.abs(np.atleast_2d(X) - mean) / scale).mean(axis=1)
 
 
-def fit(samples, quantile: float = DEFAULT_QUANTILE, margin: float = 1.0) -> Template:
+def fit(
+    samples,
+    quantile: float = DEFAULT_QUANTILE,
+    margin: float = 1.0,
+    prior_scale=None,
+    prior_weight: float = 0.0,
+) -> Template:
     """Build a template from enrollment samples (n_samples x n_features)."""
     X = np.asarray(samples, dtype=float)
     if X.ndim != 2 or len(X) < MIN_ENROLLMENT_SAMPLES:
@@ -86,12 +108,18 @@ def fit(samples, quantile: float = DEFAULT_QUANTILE, margin: float = 1.0) -> Tem
     if not np.all(np.isfinite(X)):
         raise ValueError("Enrollment samples contain non-finite values")
 
-    mean, scale = _center_scale(X)
+    prior_arr = None
+    if prior_scale is not None and prior_weight > 0.0:
+        prior_arr = np.asarray(prior_scale[: X.shape[1]], dtype=float)
+        if len(prior_arr) != X.shape[1]:
+            raise ValueError("prior_scale dimension must match sample dimension")
+
+    mean, scale = _center_scale(X, prior_arr=prior_arr, prior_weight=prior_weight)
     # Leave-one-out: how far does each genuine sample fall from a template built without it?
     loo = np.empty(len(X))
     for i in range(len(X)):
         rest = np.delete(X, i, axis=0)
-        m, s = _center_scale(rest)
+        m, s = _center_scale(rest, prior_arr=prior_arr, prior_weight=prior_weight)
         loo[i] = _distance(m, s, X[i])[0]
     d_ref = float(max(np.quantile(loo, quantile) * margin, 1e-6))
     return Template(mean.tolist(), scale.tolist(), d_ref, len(X))

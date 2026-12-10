@@ -12,7 +12,7 @@ TrustGuard AI enforces a strict separation between end-user biometric re-authent
 |---|---|---|---|---|
 | **Sign-in** | User ID + password (scrypt hash per user) | — | — | `/auth/register` creates the account; `/session/start` checks the password with a generic error and equal timing for unknown users, and always issues `role="user"` |
 | **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start` (lifetime `policy.session_timeout_minutes`), required in `Authorization` header for `/session/features` |
-| **Step-Up Challenge** | Typing-signature phrase, or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; `max_step_up_failures` (default 5) failed attempts lock the session and account |
+| **Step-Up Challenge** | Typing-signature phrase (2 consecutive attempts), or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; `max_step_up_failures` (default 2) failed attempts lock the session and account |
 | **Admin Controls & Audit** | Admin Security PIN + Admin JWT (`POST /admin/login`) | `TRUSTGUARD_ADMIN_PIN` | `1234` | `POST /admin/login` exchanges the PIN for an admin JWT (locked for `login_lockout_minutes` after `max_failed_logins` wrong guesses); sensitive endpoints also verify the PIN and audit-log failures |
 
 ### Startup Security Warnings
@@ -26,15 +26,15 @@ On application startup, FastAPI evaluates environment variables and outputs a `C
 
 ## 🛡️ 2. Security State Machine & Hysteresis
 
-To prevent security state flapping on temporary noise or typing pauses, TrustGuard AI enforces state transitions through a 4-tier state machine with hysteresis (configurable via `PUT /admin/policy`):
+To prevent security state flapping on temporary noise or typing pauses while stopping intermittent impostor passes, TrustGuard AI evaluates a **seeded EWMA (`alpha = 0.45`)** of per-window trust across a 4-tier state machine with hysteresis (configurable via `PUT /admin/policy`):
 
-$$\text{NORMAL} \xrightarrow{\text{3 consecutive scores } < 50} \text{SUSPICIOUS} \xrightarrow{\text{3 consecutive scores } < 50} \text{HIGH\_RISK} \xrightarrow{\text{3 consecutive scores } < 50} \text{LOCKED}$$
+$$\text{NORMAL} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{SUSPICIOUS} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{HIGH\_RISK} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{LOCKED}$$
 
-- **De-escalation**: Requires **2 consecutive scores $\ge 50$** to step down one risk level.
+- **De-escalation**: Requires **2 consecutive smoothed scores $\ge 50$** to step down one risk level.
 - **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$) or manual admin override trigger immediate transition to **`LOCKED`**. The bot check also runs during enrollment, so a script can never become a user's baseline.
 - **Risk carryover across re-login**: Signing out or refreshing while in `SUSPICIOUS` or `HIGH_RISK` carries the unresolved state and low-window streak into the next `/session/start` within `session_timeout_minutes` until cleared by step-up or admin unlock.
 - **Locks stick to the account**: reaching `LOCKED` by any route also sets `students.review_locked_at`. Signing in again returns `423` instead of a fresh `NORMAL` session, until an admin clears it with `POST /admin/accounts/unlock` or `POST /session/override/unlock`. The `423` is returned only after the password is verified, so it doesn't reveal which accounts exist.
-- **Step-Up Invalidation & Buffer Reset**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`. Passing step-up (or an admin unlock) clears buffered `dwell_buffer` / `flight_buffer` samples so prior impostor timings cannot taint the next window.
+- **Step-Up Invalidation & Buffer Reset**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`. Passing step-up (or an admin unlock) clears buffered `dwell_buffer` / `flight_buffer` samples and resets `trust_ewma` so prior impostor timings cannot taint the next window.
 
 ---
 
@@ -42,17 +42,17 @@ $$\text{NORMAL} \xrightarrow{\text{3 consecutive scores } < 50} \text{SUSPICIOUS
 
 Keystroke baseline profiles in the database are defended by two complementary security rules:
 
-1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 50%` (and only in `NORMAL` state after sustained good windows). Anomalous or intruder typing sequences are rejected from entering baseline calculations.
+1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 60%`, `similarity >= 60%`, `security_state == 'NORMAL'`, and sustained good windows accumulate (`MIN_TRUSTED_OBSERVATIONS = 2`). Anomalous or intruder typing sequences are rejected from entering baseline calculations.
 2. **Step-Clipped Parameter Drift**: Adjustments to baseline feature means (dwell time, flight time, typing speed, mouse velocity) are capped to a maximum change delta of **$\pm 10\%$ per update** via `cap_change()` in `backend/crud.py`.
 
 ---
 
 ## 🧾 3a. Trusting the Browser as Little as Possible
 
-The browser captures the keystrokes, so it is the weakest link. Until this change it computed the 7 window features itself and posted the averages; anyone who knew a user's averages could script requests that always matched the profile without typing.
+The browser captures the keystrokes, so it is the weakest link. Until this change it computed the summary features itself and posted the averages; anyone who knew a user's averages could script requests that always matched the profile without typing.
 
 Now (`backend/timing_window.py`):
-- The browser posts only raw press/release timestamps. **The server computes every feature**, with the same code the benchmark uses (`ml/features.py`). Payloads carrying precomputed features are rejected (`422`).
+- The browser posts only raw press/release timestamps. **The server computes all 13 window features**, with the same code the benchmark uses (`ml/features.py`). Payloads carrying precomputed features are rejected (`422`).
 - **Replay protection:** each window must carry the one-time nonce the server issued with its previous answer (`409` otherwise). Keys older than the last accepted key are ignored, so old keys can't be re-sent under a new nonce.
 - **Physical plausibility:** a window is rejected (`422`, logged as `implausible_timings` in the audit chain) if a key is released before it is pressed, if its keys span more time than has passed since the previous window (+1.5 s), or if they arrive faster than 25 keys per second.
 - **Privacy:** no key identity is sent, only timings.
@@ -64,10 +64,11 @@ Now (`backend/timing_window.py`):
 ## ⚡ 4. Rate Limiting, Proxy Trust & HTTPS Enforcement
 
 - **Rate Limiting (`slowapi`, `backend/config.py`)**:
-  - `POST /session/start`: **15 requests / minute** (`RATE_LIMIT_START`)
+  - `POST /session/features`: **60 requests / minute** (`RATE_LIMIT_FEATURES`)
+  - `POST /session/start`, `POST /session/end`: **15 requests / minute** (`RATE_LIMIT_START`)
   - `POST /auth/register`, `POST /admin/login`, `POST /session/step-up/verify`, `POST /biometrics/phrase/enroll`: **5 requests / minute** (`RATE_LIMIT_AUTH`, plus DB-backed failed-attempt lockouts)
   - `GET /session/history`: **10 requests / minute** (`RATE_LIMIT_HISTORY`)
-  - `POST /session/override/*`, `POST /admin/accounts/unlock`, `PUT /admin/policy`, `POST /admin/maintenance/prune`: **10 requests / minute** (`RATE_LIMIT_ADMIN_OVERRIDE`)
+  - `POST /session/override/*`, `POST /admin/accounts/unlock`, `PUT /admin/policy`, `POST /admin/retention/clean` (also requires `X-Admin-PIN` + writes `retention_cleanup` audit event): **10 requests / minute** (`RATE_LIMIT_ADMIN_OVERRIDE`)
   - `GET /session/export/csv`, `GET /admin/audit/export`: **5 requests / minute** (`RATE_LIMIT_EXPORT`, both formula-neutralized with `_csv_cell`)
 - **Proxy Header Filtering (`backend/rate_limit.py`)**: `X-Forwarded-For` / `X-Real-IP` are honored only when the socket peer matches `TRUSTED_PROXIES` (supporting exact IPs, CIDR subnets, or `*`).
 - **HTTPS Enforcement**: `HTTPSRedirectMiddleware` is wired into `backend/main.py` and activated by setting `ENABLE_HTTPS_REDIRECT=True` in `.env` (or `ALLOW_INSECURE_HTTP=true` behind a TLS-terminating reverse proxy in Docker).
@@ -89,8 +90,8 @@ All current metrics are reproduced directly from the 51-subject CMU `DSL-StrongP
 
 | Evaluator | Feature Set | Result | Notes |
 |---|---|---:|---|
-| **Per-user scaled Manhattan (step-up phrase)** | 31D raw key-pair timings | **9.5% EER**, **0.954 AUC** | Matches Killourhy & Maxion (2009); adaptive template reaches **20.4% FAR / 19.6% FRR** after 50 accepted attempts |
-| **Per-user scaled Manhattan (continuous check)** | 7D window features | **22.8% EER**, **0.840 AUC** | Lenient passive detector (**64.3% FAR / 0.5% FRR** at threshold 50 with `n=200` enroll; `adaptive_threshold` defaults off) |
+| **Per-user scaled Manhattan (step-up phrase)** | 31D raw key-pair timings | **9.5% EER**, **0.954 AUC** | Matches Killourhy & Maxion (2009); step-up asks for 2 consecutive passing attempts (`>= 52`), `max_step_up_failures=2`; adaptive template reaches **16.2% FAR / 25.7% FRR** after 50 attempts |
+| **Per-user scaled Manhattan (continuous check)** | 13D window features (mean/SD + q10/q50/q90) | **17.6% EER**, **0.884 AUC** | Down from **22.8% EER / 0.840 AUC** (7D); `10-min` takeover simulation cuts genuine false challenges **50.0% → 7.7%** and increases impostor lockouts **44.1% → 68.2%** |
 | **Previous global Isolation Forest** | 7D window features | **47.5% EER**, **0.545 AUC** | Retained on dashboard as plausibility telemetry only |
 
 ---

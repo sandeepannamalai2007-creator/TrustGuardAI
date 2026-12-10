@@ -23,8 +23,9 @@ def _typist(client, user_id, seed=1):
 
 
 def _enrolled(client, user_id, seed=1):
+    import profile_service
     t = _typist(client, user_id, seed)
-    for _ in range(6):
+    for _ in range(profile_service.ENROLLMENT_WINDOWS + 1):
         assert t.send().status_code == 200
     return t
 
@@ -138,11 +139,12 @@ def test_students_show_enrollment_and_locks(client, admin):
 
 
 def test_behavior_compares_windows_with_the_baseline(client, admin):
+    import profile_service
     t = _enrolled(client, "behaver")
     for _ in range(3):
         t.send(dwell=180, flight=300)
     b = client.get(f"/admin/sessions/{t.sid}/behavior", headers=admin).json()
-    assert b["enrollment_status"] == "COMPLETE" and b["baseline_windows"] == 5
+    assert b["enrollment_status"] == "COMPLETE" and b["baseline_windows"] >= profile_service.ENROLLMENT_WINDOWS
     assert set(b["baseline"]) == {"avg_dwell_time_ms", "avg_flight_time_ms", "typing_speed_cps"}
     assert 80 < b["baseline"]["avg_dwell_time_ms"]["mean"] < 130
     assert b["baseline"]["avg_dwell_time_ms"]["spread"] > 0

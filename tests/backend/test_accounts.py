@@ -63,8 +63,8 @@ def test_step_up_uses_the_users_own_pin(client):
 def test_repeated_wrong_step_up_locks_the_workstation(client):
     sid, h = _auth(start_session(client, {"user_id": "kate"}))
     codes = [client.post("/session/step-up/verify", json={"session_id": sid, "pin": "000000"}, headers=h).status_code
-             for _ in range(5)]
-    assert codes == [401, 401, 401, 401, 423]
+             for _ in range(2)]
+    assert codes == [401, 423]
 
     assert get_session(sid)["security_state"] == "LOCKED"
 

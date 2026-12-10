@@ -1,8 +1,8 @@
 """
 backend/test_enrollment_lifecycle.py
 
-Automated test suite verifying the 5-window profile enrollment state machine:
-NEW -> ENROLLING (N < 5) -> BASELINE_READY (N = 5) -> AUTHENTICATING (N > 5).
+Automated test suite verifying the 15-window profile enrollment state machine:
+NEW -> ENROLLING (N < 15) -> BASELINE_READY (N = 15) -> AUTHENTICATING (N > 15).
 """
 
 import crud
@@ -34,7 +34,7 @@ def test_enrollment_lifecycle_state_machine():
         # Clean existing enrollment buffer
         crud.clear_enrollment_buffer(db, student.id)
 
-        # 1. First observation (Sample 1/5): Profile initialized in ENROLLING state in buffer
+        # 1. First observation (Sample 1/15): Profile initialized in ENROLLING state in buffer
         p1 = profile_service.update_student_profile(
             db=db,
             student_id=student.id,
@@ -48,8 +48,8 @@ def test_enrollment_lifecycle_state_machine():
         assert p1.enrollment_count == 1
         assert p1.sample_count == 1
 
-        # 2. Accumulate samples 2, 3, and 4: Remains ENROLLING
-        for idx in range(2, 5):
+        # 2. Accumulate samples 2..14: Remains ENROLLING
+        for idx in range(2, profile_service.ENROLLMENT_WINDOWS):
             p = profile_service.update_student_profile(
                 db=db,
                 student_id=student.id,
@@ -62,8 +62,8 @@ def test_enrollment_lifecycle_state_machine():
             assert p.enrollment_status == "ENROLLING"
             assert p.enrollment_count == idx
 
-        # 3. 5th observation: Calculates baseline and transitions to BASELINE_READY
-        p5 = profile_service.update_student_profile(
+        # 3. 15th observation: Calculates baseline and transitions to BASELINE_READY
+        p_ready = profile_service.update_student_profile(
             db=db,
             student_id=student.id,
             avg_dwell_time=100.0,
@@ -72,12 +72,11 @@ def test_enrollment_lifecycle_state_machine():
             mouse_velocity=200.0,
             is_enrollment_sample=True
         )
-        assert p5.enrollment_status == "BASELINE_READY"
-        assert p5.enrollment_count == 5
+        assert p_ready.enrollment_status == "BASELINE_READY"
+        assert p_ready.enrollment_count == profile_service.ENROLLMENT_WINDOWS
 
-
-        # 4. 6th observation: Transitions to AUTHENTICATING
-        p6 = profile_service.update_student_profile(
+        # 4. 16th observation: Transitions to AUTHENTICATING
+        p_next = profile_service.update_student_profile(
             db=db,
             student_id=student.id,
             avg_dwell_time=101.0,
@@ -87,10 +86,10 @@ def test_enrollment_lifecycle_state_machine():
             trust_score=85.0,
             similarity_score=80.0,
             security_state="NORMAL",
-            high_trust_count=3
+            high_trust_count=profile_service.MIN_TRUSTED_OBSERVATIONS,
         )
-        assert p6.enrollment_status == "AUTHENTICATING"
-        assert p6.enrollment_count == 6
+        assert p_next.enrollment_status == "AUTHENTICATING"
+        assert p_next.enrollment_count == profile_service.ENROLLMENT_WINDOWS + 1
 
     finally:
         db.close()

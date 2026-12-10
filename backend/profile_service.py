@@ -9,11 +9,11 @@ from ml.features import window_vector
 logger = logging.getLogger(__name__)
 
 # Strict criteria for profile baseline adaptation to prevent profile poisoning
-MIN_TRUST_SCORE = 70.0
+MIN_TRUST_SCORE = 60.0
 MIN_SIMILARITY_SCORE = 60.0
-MIN_TRUSTED_OBSERVATIONS = 3
+MIN_TRUSTED_OBSERVATIONS = 2
 # Number of usable windows that make up the initial baseline.
-ENROLLMENT_WINDOWS = 5
+ENROLLMENT_WINDOWS = 15
 
 
 def update_student_profile(
@@ -36,7 +36,7 @@ def update_student_profile(
     - Enrollment samples (is_enrollment_sample=True or no profile yet): collected in EnrollmentBuffer until ENROLLMENT_WINDOWS
     - Active Adaptation (profile exists): Enforces strict multi-factor poisoning shields & 10% max drift cap.
 
-    ``features`` is the full API feature payload; its 7D window vector is what the
+    ``features`` is the full API feature payload; its 13D window vector is what the
     per-user verifier is built from (see profile_matcher.compare_with_profile).
     """
     vector = window_vector(features).tolist() if features else None
@@ -79,7 +79,7 @@ def update_student_profile(
 
         baseline = [json.loads(s.feature_vector) for s in samples if s.feature_vector]
         crud.clear_enrollment_buffer(db, student_id)
-        logger.info(f"[BASELINE READY] 5 valid enrollment samples collected. Creating official BehaviorProfile for student {student_id}.")
+        logger.info(f"[BASELINE READY] {ENROLLMENT_WINDOWS} valid enrollment samples collected. Creating official BehaviorProfile for student {student_id}.")
         return crud.create_behavior_profile(
             db=db,
             student_id=student_id,
@@ -88,6 +88,7 @@ def update_student_profile(
             typing_speed=mean_speed,
             mouse_velocity=mean_mouse,
             baseline_vectors=baseline,
+            sample_count=len(samples),
         )
 
     # Once profile exists (BASELINE_READY or AUTHENTICATING), validate multi-factor criteria for baseline update (Poisoning Shield)

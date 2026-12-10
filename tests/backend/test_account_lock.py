@@ -9,8 +9,9 @@ def _sign_in(client, user_id, password=TEST_PASSWORD):
 
 
 def _enrolled_typist(client, user_id, seed=1):
+    import profile_service
     t = Typist(client, start_session(client, json={"user_id": user_id}).json(), seed=seed)
-    for _ in range(5):
+    for _ in range(profile_service.ENROLLMENT_WINDOWS):
         assert t.send().status_code == 200
     return t
 
@@ -47,7 +48,7 @@ def test_signing_in_again_does_not_escape_a_lock(client):
 
 def test_failed_step_ups_lock_the_account(client):
     t = _enrolled_typist(client, "pinguesser")
-    for _ in range(5):
+    for _ in range(2):
         client.post("/session/step-up/verify", json={"session_id": t.sid, "pin": "000000"}, headers=t.headers)
     assert _sign_in(client, "pinguesser").status_code == 423
 

@@ -54,7 +54,7 @@ def get_behavior_profile(db: Session, student_id: int):
 
 from db_models import EnrollmentBuffer
 
-REQUIRED_ENROLLMENT_SAMPLES = 5
+REQUIRED_ENROLLMENT_SAMPLES = 15
 
 
 def get_enrollment_buffer_samples(db: Session, student_id: int):
@@ -97,15 +97,17 @@ def create_behavior_profile(
     typing_speed: float,
     mouse_velocity: float,
     baseline_vectors: list[list[float]] | None = None,
+    sample_count: int | None = None,
 ):
+    n = sample_count if sample_count is not None else (len(baseline_vectors) if baseline_vectors else REQUIRED_ENROLLMENT_SAMPLES)
     profile = BehaviorProfile(
         student_id=student_id,
         avg_dwell_time=avg_dwell_time,
         avg_flight_time=avg_flight_time,
         typing_speed=typing_speed,
         mouse_velocity=mouse_velocity,
-        sample_count=5,
-        enrollment_count=5,
+        sample_count=n,
+        enrollment_count=n,
         enrollment_status="BASELINE_READY",
         baseline_vectors=json.dumps(baseline_vectors) if baseline_vectors else None,
     )

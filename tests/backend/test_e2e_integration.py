@@ -25,10 +25,11 @@ def test_e2e_full_session_flow():
     assert session_id is not None
     assert access_token is not None
 
-    # Step 2: Post raw key timings with the Bearer token (5 windows = enrollment)
+    # Step 2: Post raw key timings with the Bearer token (ENROLLMENT_WINDOWS + 1 -> enrolled and scored)
+    import profile_service
     headers = {"Authorization": f"Bearer {access_token}"}
     typist = Typist(client, start_data, seed=3)
-    for _ in range(5):
+    for _ in range(profile_service.ENROLLMENT_WINDOWS + 1):
         feat_resp = typist.send(dwell=110, flight=140, dwell_sd=14, flight_sd=18)
         assert feat_resp.status_code == 200
 

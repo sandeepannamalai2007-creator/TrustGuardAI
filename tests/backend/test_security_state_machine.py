@@ -42,3 +42,12 @@ def test_update_security_state_locked_is_terminal():
     session = {"security_state": "LOCKED", "low_trust_count": 0, "high_trust_count": 0}
     state = update_security_state(session, 100.0)
     assert state == "LOCKED"
+
+
+def test_update_security_state_ewma_catches_intermittent_passes():
+    session = {"security_state": "NORMAL", "low_trust_count": 0, "high_trust_count": 0}
+    # A single slightly-above-50 window no longer wipes out low-trust momentum.
+    assert update_security_state(session, 25.0) == "NORMAL"
+    assert update_security_state(session, 55.0) == "NORMAL"
+    assert session["trust_ewma"] < 50.0
+    assert update_security_state(session, 30.0) == "SUSPICIOUS"

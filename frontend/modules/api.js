@@ -146,12 +146,12 @@ export async function apiPhraseEnroll(sessionId, attempts, replace, accessToken)
     return jsonOrThrow(response, "Enrollment failed");
 }
 
-/** POST /session/step-up/verify with a typed phrase attempt instead of a PIN. */
-export async function apiVerifyStepUpPhrase(sessionId, attempt, accessToken) {
+/** POST /session/step-up/verify with typed signature attempts instead of a PIN. */
+export async function apiVerifyStepUpPhrase(sessionId, attempts, accessToken) {
     const response = await fetchWithTimeout(`${API_URL}/session/step-up/verify`, {
         method: "POST",
         headers: authHeaders(accessToken),
-        body: JSON.stringify({ session_id: sessionId, phrase_attempt: attempt }),
+        body: JSON.stringify({ session_id: sessionId, phrase_attempts: attempts }),
     }, 10000);
     return jsonOrThrow(response, "Verification failed");
 }
