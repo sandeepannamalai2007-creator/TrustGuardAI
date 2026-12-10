@@ -12,7 +12,7 @@ TrustGuard AI enforces a strict separation between end-user biometric re-authent
 |---|---|---|---|---|
 | **Sign-in** | User ID + password (scrypt hash per user) | — | — | `/auth/register` creates the account; `/session/start` checks the password with a generic error and equal timing for unknown users, and always issues `role="user"` |
 | **Session Ingestion** | JWT Bearer Token | `TRUSTGUARD_JWT_SECRET` | `super-secret-...` | Issued on `/session/start` (lifetime `policy.session_timeout_minutes`), required in `Authorization` header for `/session/features` |
-| **Step-Up Challenge** | Typing-signature phrase (2 consecutive attempts), or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; `max_step_up_failures` (default 2) failed attempts lock the session and account |
+| **Step-Up Challenge** | Typing-signature phrase (2 consecutive attempts), or the user's personal PIN (scrypt hash) | — | — | Restores `SUSPICIOUS`/`HIGH_RISK` to `NORMAL`; repeated failed phrase attempts (`max_step_up_failures`, default 2) **flag `HIGH_RISK` for proctor review** (rather than locking out genuine typists), while `max_step_up_failures` wrong PIN guesses lock the session and account |
 | **Admin Controls & Audit** | Admin Security PIN + Admin JWT (`POST /admin/login`) | `TRUSTGUARD_ADMIN_PIN` | `1234` | `POST /admin/login` exchanges the PIN for an admin JWT (locked for `login_lockout_minutes` after `max_failed_logins` wrong guesses); sensitive endpoints also verify the PIN and audit-log failures |
 
 ### Startup Security Warnings
@@ -30,11 +30,11 @@ To prevent security state flapping on temporary noise or typing pauses while sto
 
 $$\text{NORMAL} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{SUSPICIOUS} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{HIGH\_RISK} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{LOCKED}$$
 
-- **De-escalation**: Requires **2 consecutive smoothed scores $\ge 50$** to step down one risk level.
-- **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$) or manual admin override trigger immediate transition to **`LOCKED`**. The bot check also runs during enrollment, so a script can never become a user's baseline.
-- **Risk carryover across re-login**: Signing out or refreshing while in `SUSPICIOUS` or `HIGH_RISK` carries the unresolved state and low-window streak into the next `/session/start` within `session_timeout_minutes` until cleared by step-up or admin unlock.
+- **De-escalation**: Requires **2 consecutive smoothed scores $\ge 50$** to step down one risk level (unless `step_up_flagged` is active after failing phrase verification, in which case `HIGH_RISK` remains flagged until a proctor clears/locks it or the user provides their valid step-up PIN).
+- **Immediate Lockout**: Synthetic bot signatures (standard deviation $< 2.0\text{ ms}$), `max_step_up_failures` wrong step-up PIN attempts, or manual admin override trigger immediate transition to **`LOCKED`**. The bot check also runs during enrollment, so a script can never become a user's baseline.
+- **Risk carryover across re-login**: Signing out or refreshing while in `SUSPICIOUS` or `HIGH_RISK` carries the unresolved state, proctor-flag status, and low-window streak into the next `/session/start` within `session_timeout_minutes` until cleared by step-up or admin unlock.
 - **Locks stick to the account**: reaching `LOCKED` by any route also sets `students.review_locked_at`. Signing in again returns `423` instead of a fresh `NORMAL` session, until an admin clears it with `POST /admin/accounts/unlock` or `POST /session/override/unlock`. The `423` is returned only after the password is verified, so it doesn't reveal which accounts exist.
-- **Step-Up Invalidation & Buffer Reset**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`. Passing step-up (or an admin unlock) clears buffered `dwell_buffer` / `flight_buffer` samples and resets `trust_ewma` so prior impostor timings cannot taint the next window.
+- **Step-Up Invalidation & Buffer Reset**: Whenever the security state escalates to a higher risk level, `step_up_completed` is reset to `False`. Passing step-up (or an admin unlock) clears buffered `dwell_buffer` / `flight_buffer` samples, `step_up_flagged`, and resets `trust_ewma` so prior impostor timings cannot taint the next window.
 
 ---
 
@@ -42,7 +42,7 @@ $$\text{NORMAL} \xrightarrow{\text{3 consecutive smoothed scores } < 50} \text{S
 
 Keystroke baseline profiles in the database are defended by two complementary security rules:
 
-1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 60%`, `similarity >= 60%`, `security_state == 'NORMAL'`, and sustained good windows accumulate (`MIN_TRUSTED_OBSERVATIONS = 2`). Anomalous or intruder typing sequences are rejected from entering baseline calculations.
+1. **Trust-Gated Profile Updates**: Baseline profiles are updated **only** when `trust_score >= 60%`, `similarity >= 60%`, `security_state == 'NORMAL'`, and sustained good windows accumulate (`MIN_TRUSTED_OBSERVATIONS = 2`). Pre-13D `7D` baselines preserve their `7D` width across adaptation without shape errors. Anomalous or intruder typing sequences are rejected from entering baseline calculations.
 2. **Step-Clipped Parameter Drift**: Adjustments to baseline feature means (dwell time, flight time, typing speed, mouse velocity) are capped to a maximum change delta of **$\pm 10\%$ per update** via `cap_change()` in `backend/crud.py`.
 
 ---
@@ -90,8 +90,8 @@ All current metrics are reproduced directly from the 51-subject CMU `DSL-StrongP
 
 | Evaluator | Feature Set | Result | Notes |
 |---|---|---:|---|
-| **Per-user scaled Manhattan (step-up phrase)** | 31D raw key-pair timings | **9.5% EER**, **0.954 AUC** | Matches Killourhy & Maxion (2009); step-up asks for 2 consecutive passing attempts (`>= 52`), `max_step_up_failures=2`; adaptive template reaches **16.2% FAR / 25.7% FRR** after 50 attempts |
-| **Per-user scaled Manhattan (continuous check)** | 13D window features (mean/SD + q10/q50/q90) | **17.6% EER**, **0.884 AUC** | Down from **22.8% EER / 0.840 AUC** (7D); `10-min` takeover simulation cuts genuine false challenges **50.0% → 7.7%** and increases impostor lockouts **44.1% → 68.2%** |
+| **Per-user scaled Manhattan (step-up phrase)** | 31D raw key-pair timings | **9.5% EER**, **0.954 AUC** | Matches Killourhy & Maxion (2009); step-up asks for 2 consecutive passing attempts (`>= 52`), flagging `HIGH_RISK` on repeated phrase mismatch; adaptive template reaches **16.2% FAR / 25.7% FRR** after 50 attempts |
+| **Per-user scaled Manhattan (continuous check)** | 13D window features (mean/SD + q10/q50/q90) | **17.6% EER**, **0.884 AUC** | Down from **22.8% EER / 0.840 AUC** (7D); symmetric `10-min` simulation cuts genuine false challenges **50.0% → 7.7%** and catches **50.5%** (vs **42.1%** legacy) of impostors with **0.0%** phrase auto-locks |
 | **Previous global Isolation Forest** | 7D window features | **47.5% EER**, **0.545 AUC** | Retained on dashboard as plausibility telemetry only |
 
 ---

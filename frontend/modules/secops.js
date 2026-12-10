@@ -13,6 +13,12 @@ import { logTelemetry, updateLiveStatus } from "./ui.js";
 // -----------------------------------------------------------------------
 export function showStepUpModal() {
     const modal = document.getElementById("stepUpModal");
+    const phraseInput = document.getElementById("stepUpPhraseInput");
+    const continueBtn = document.getElementById("continueFlaggedBtn");
+    const errMsg = document.getElementById("stepUpErrorMsg");
+    if (phraseInput) { phraseInput.disabled = false; phraseInput.value = ""; }
+    if (continueBtn) continueBtn.style.display = "none";
+    if (errMsg) errMsg.textContent = "";
     if (modal) {
         modal.style.display = "flex";
         logTelemetry("[STEP-UP AUTH] Re-authentication challenge presented to user.", "warning");
@@ -22,6 +28,8 @@ export function showStepUpModal() {
 
 export function hideStepUpModal() {
     const modal = document.getElementById("stepUpModal");
+    const continueBtn = document.getElementById("continueFlaggedBtn");
+    if (continueBtn) continueBtn.style.display = "none";
     if (modal) modal.style.display = "none";
 }
 

@@ -51,3 +51,18 @@ def test_update_security_state_ewma_catches_intermittent_passes():
     assert update_security_state(session, 55.0) == "NORMAL"
     assert session["trust_ewma"] < 50.0
     assert update_security_state(session, 30.0) == "SUSPICIOUS"
+
+
+def test_update_security_state_proctor_flagged_holds_high_risk():
+    from trust_engine import is_step_up_required
+
+    session = {"security_state": "HIGH_RISK", "low_trust_count": 0, "high_trust_count": 0, "step_up_flagged": True}
+    assert is_step_up_required(session) is False
+    # Passive bad windows do not auto-lock once handed to a proctor.
+    for _ in range(4):
+        assert update_security_state(session, 20.0) == "HIGH_RISK"
+    # Passive good windows do not clear a failed phrase flag without PIN/proctor.
+    for _ in range(3):
+        assert update_security_state(session, 95.0) == "HIGH_RISK"
+    # Scripted bot (0.0) still locks immediately.
+    assert update_security_state(session, 0.0) == "LOCKED"

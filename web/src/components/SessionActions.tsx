@@ -3,7 +3,7 @@ import { api, type SessionDetail } from "@/lib/api";
 import { PinDialog } from "./PinDialog";
 import { Button } from "./ui/button";
 
-type Action = "lock" | "unlock" | "unlock-account";
+type Action = "lock" | "unlock" | "clear-flag" | "unlock-account";
 
 const COPY: Record<Action, { title: string; label: string; done: string; danger?: boolean; description: (d: SessionDetail) => string }> = {
   lock: {
@@ -18,6 +18,12 @@ const COPY: Record<Action, { title: string; label: string; done: string; danger?
     label: "Unlock",
     done: "Unlocked. The session is back to Normal and the student can sign in again.",
     description: (d) => `Do this after checking ${d.name}'s identity. The session returns to Normal and the account lock is cleared.`,
+  },
+  "clear-flag": {
+    title: "Clear flag for this session?",
+    label: "Clear flag",
+    done: "Flag cleared. The session is back to Normal.",
+    description: (d) => `Do this after verifying ${d.name}'s identity. The warning/high-risk flag clears and the session returns to Normal.`,
   },
   "unlock-account": {
     title: "Unlock this account?",
@@ -35,6 +41,7 @@ export function SessionActions({ detail, onChanged, showNotice = true }: { detai
 
   const available: Action[] = [];
   if (sid && detail.active && detail.security_state !== "LOCKED") available.push("lock");
+  if (sid && detail.active && detail.security_state !== "NORMAL" && detail.security_state !== "LOCKED") available.push("clear-flag");
   if (sid && detail.security_state === "LOCKED" && detail.active) available.push("unlock");
   else if (detail.account_locked) available.push("unlock-account");
 

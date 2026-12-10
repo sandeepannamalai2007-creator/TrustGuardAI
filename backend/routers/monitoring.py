@@ -156,14 +156,18 @@ def receive_features(
         )
         if profile is None or profile.enrollment_status == "ENROLLING":
             count = profile.enrollment_count if profile else 1
+            sess_state = session.get("security_state", "NORMAL")
+            enr_explanations = [f"Enrolling: {count} of {ENROLLMENT_WINDOWS} baseline windows."]
+            if session.get("step_up_flagged"):
+                enr_explanations.insert(0, "Typing signature failed — flagged for proctor review.")
             save_session(payload.session_id, session)
-            crud.touch_exam_session(db, session.get("exam_session_id"),
-                                    explanations=[f"Enrolling: {count} of {ENROLLMENT_WINDOWS} baseline windows."])
+            crud.touch_exam_session(db, session.get("exam_session_id"), state=sess_state,
+                                    explanations=enr_explanations)
             return FeatureResponse(
                 status="enrolling",
                 message=f"Enrollment in progress (Sample {count}/{ENROLLMENT_WINDOWS}). Establishing behavioral baseline.",
                 trust_score=100.0,
-                security_state="NORMAL",
+                security_state=sess_state,
                 explanations=[f"Enrollment phase active: {count}/{ENROLLMENT_WINDOWS} trusted observation windows collected."],
                 next_nonce=next_nonce,
             )
@@ -196,8 +200,11 @@ def receive_features(
 
     step_up = is_step_up_required(session)
     save_session(payload.session_id, session)
+    persisted_explanations = explanations
+    if session.get("step_up_flagged"):
+        persisted_explanations = ["Typing signature failed — flagged for proctor review."] + list(explanations)
     crud.touch_exam_session(db, session.get("exam_session_id"), state=new_state, trust=trust_score,
-                            low_windows=session.get("low_trust_count", 0), explanations=explanations)
+                            low_windows=session.get("low_trust_count", 0), explanations=persisted_explanations)
     if new_state == "LOCKED" and current_state != "LOCKED":
         _lock_account(db, session, payload.session_id, "Trust stayed below the threshold through every risk level",
                       client_ip(request))

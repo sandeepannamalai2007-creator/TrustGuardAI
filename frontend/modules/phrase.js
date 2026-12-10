@@ -143,7 +143,7 @@ export function initPhraseEnrollment(getSessionId, getAccessToken) {
 // -----------------------------------------------------------------------
 export const STEP_UP_REPS = 2;
 
-export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess, onLocked = () => {}) {
+export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess, onLocked = () => {}, onFlagged = () => {}) {
     const input = document.getElementById("stepUpPhraseInput");
     const msg = document.getElementById("stepUpErrorMsg");
     if (!input) return;
@@ -162,6 +162,14 @@ export function initPhraseStepUp(getSessionId, getAccessToken, onSuccess, onLock
             if (msg) msg.textContent = "Verifying typing signature…";
             try {
                 const res = await apiVerifyStepUpPhrase(getSessionId(), submitted, getAccessToken());
+                if (res.flagged_for_proctor || res.status === "flagged") {
+                    input.disabled = true;
+                    if (msg) msg.textContent = "⚠️ " + (res.message || "Session flagged for proctor review. Use your step-up PIN to clear now or continue while an invigilator reviews.");
+                    logTelemetry("[STEP-UP FLAG] Typing signature failed — session flagged HIGH_RISK for proctor review.", "warning");
+                    updateLiveStatus("Session flagged for proctor review. Enter PIN or continue.");
+                    onFlagged(res);
+                    return;
+                }
                 if (msg) msg.textContent = "";
                 logTelemetry(`[STEP-UP AUTH] Verified by ${res.method}. Trust state restored.`, "success");
                 updateLiveStatus("Step-Up verification successful. Normal security status restored.");

@@ -79,17 +79,19 @@ The trade-off: an impostor attempt that happens to be accepted is learned too. T
 
 ### End-to-end 10-minute takeover simulation (`session_takeover_10min`)
 
-Single-window FAR/FRR misses how enrollment size, state hysteresis, and step-up retries interact over time. Simulating **120 windows (10 minutes at 5 s/window)** per genuine user and across **15 random impostor takeovers per held-out subject** shows why the defaults were hardened (`benchmark.json`):
+Single-window FAR/FRR misses how enrollment size, state hysteresis, adaptation, and step-up rules interact over time. Simulating **120 windows (10 minutes at 5 s/window)** per genuine user and across **15 random impostor takeovers per held-out subject** — with the **exact same baseline adaptation rule** applied to both genuine users and impostors (`benchmark.json`) — yields honest end-to-end numbers:
 
-| Configuration (10-min simulation) | Impostors challenged | Impostor passed step-up | Impostors locked out | Genuine challenged | Genuine locked |
+| Configuration (symmetric adaptation) | Impostors challenged | Impostor passed step-up | Impostors caught (locked or flagged) | Genuine challenged | Genuine locked per challenge |
 |---|---:|---:|---:|---:|---:|
-| **Legacy defaults** (`7D`, 5 enroll windows, `WINDOW_MARGIN=3.5`, consecutive streak, 5 single step-up tries @ 50) | 59.5% | 24.4% | 44.1% | 50.0% | 0.0% |
-| **Hardened defaults** (`13D`, 15 enroll windows + shrinkage, `WINDOW_MARGIN=2.9`, seeded EWMA, 2 tries × 2 phrase attempts @ 52) | **71.5%** | **9.0%** | **68.2%** | **7.7%** | **0.0%** |
+| **Legacy defaults** (`7D`, 5 enroll windows, `WINDOW_MARGIN=3.5`, consecutive streak, 5 single step-up tries @ 50 lock) | 55.9% | 22.3% | 42.1% | 50.0% | 4.0% |
+| **Hardened, instant-lock phrase** (`13D`, 15 enroll + shrinkage, `WINDOW_MARGIN=2.9`, seeded EWMA, 2 tries × 2 phrase @ 52 lock) | 51.8% | 3.8% | 50.5% | 7.7% | **25.0%** |
+| **Shipped default (proctor flag)** (`13D`, 15 enroll + shrinkage, seeded EWMA, 2 tries × 2 phrase @ 52 **flag `HIGH_RISK`**) | **51.8%** | **3.8%** | **50.5%** | **7.7%** | **0.0%** |
 
 **How to read this:**
 - Increasing baseline windows (`5 → 15`) and shrinking small-sample variance toward the dev prior cut genuine false challenges from **50.0% → 7.7%**.
-- Smoothing trust via seeded EWMA (`alpha=0.45`), upgrading to 13D quantiles, and requiring 2 consecutive phrase attempts with `max_step_up_failures=2` cut impostor step-up escapes from **24.4% → 9.0%** and lifted takeovers locked out from **44.1% → 68.2%**.
-- Even with these fixes, **~31.8% of simulated impostors** finish 10 minutes without getting locked if their overall typing speed/cadence resembles the genuine user—because coarse key-identity-free summary timings overlap across people. Periodic active phrase spot-checks or MFA/proctor oversight remain necessary in high-stakes exams.
+- Evaluating genuine users and impostors with the **same** baseline adaptation rule avoids overstating enforcement: **50.5%** (~50%) of impostors are caught within 10 minutes (up from **42.1%**) while cutting impostor phrase escapes from **22.3% → 3.8%**.
+- Requiring 2 consecutive phrase passes @ `52` with 2 retries would still wrongly lock **25.0%** (~1 in 4) of challenged genuine students if failed phrases auto-locked accounts. Instead, failed phrase checks now **flag the session `HIGH_RISK` for a proctor** (**0.0%** phrase auto-locks; PIN fallback remains available), matching TrustGuard's principle: *the model flags, a person decides*.
+- **~49.5% of simulated impostors** finish 10 minutes unchallenged when their coarse cadence closely overlaps the victim's, confirming why passive keystrokes sit alongside human proctoring or MFA rather than acting alone.
 
 ## 3. Feature consistency (train vs. serve)
 

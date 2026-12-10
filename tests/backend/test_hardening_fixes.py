@@ -315,3 +315,76 @@ def test_session_features_nonce_conflict_and_rate_limit(client):
     statuses = [client.post("/session/features", json=payload, headers=t.headers).status_code for _ in range(60)]
     assert 429 in statuses
 
+
+def test_legacy_7d_baseline_adapts_without_crashing(client, db_session, fake_clock):
+    import json
+
+    import crud
+    import profile_service
+    from db_models import BehaviorProfile, EnrollmentBuffer
+    from testing_utils import TEST_PASSWORD
+
+    # Simulate a student already enrolled BEFORE the 13D update (7D baseline vectors).
+    res = start_session(client, json={"user_id": "legacy7d"})
+    assert res.status_code == 200
+    typist = Typist(client, res.json(), seed=4)
+    student = crud.get_student(db_session, "legacy7d")
+
+    vec7 = [110.0, 14.0, 140.0, 20.0, 4.2, 0.78, 1.0]
+    vecs7 = [
+        [105.0 + i * 2.0, 12.0 + i * 0.8, 134.0 + i * 2.5, 18.0 + i * 1.0, 4.1 + i * 0.06, 0.76 + i * 0.01, float(i % 2)]
+        for i in range(7)
+    ]
+    crud.create_behavior_profile(
+        db_session,
+        student.id,
+        avg_dwell_time=111.0,
+        avg_flight_time=141.5,
+        typing_speed=4.28,
+        mouse_velocity=10.0,
+        baseline_vectors=vecs7,
+        sample_count=7,
+    )
+
+    # Matching typing must score cleanly AND keep baseline_vectors rectangular (7D) across adaptation.
+    fake_clock["step"] = 12.0
+    for _ in range(4):
+        resp = typist.send(dwell=110, flight=140, dwell_sd=14, flight_sd=20, n=20)
+        assert resp.status_code == 200
+        assert resp.json()["status"] in ("success", "warning")
+
+    db_session.expire_all()
+    prof = db_session.query(BehaviorProfile).filter_by(student_id=student.id).one()
+    stored = json.loads(prof.baseline_vectors)
+    assert len(stored) > 7
+    assert {len(v) for v in stored} == {7}
+
+    # Dashboard behavior endpoint also reads 7D baselines cleanly.
+    admin = _admin_headers(client)
+    beh = client.get(f"/admin/sessions/{typist.sid}/behavior", headers=admin)
+    assert beh.status_code == 200
+    assert "avg_dwell_time_ms" in beh.json()["baseline"]
+
+    # Even if a pre-existing DB somehow already had mixed 7D+13D vectors or buffers, scoring does not crash.
+    prof.baseline_vectors = json.dumps([vec7] * 5 + [vec7 + [90.0, 110.0, 130.0, 110.0, 140.0, 170.0]])
+    db_session.commit()
+    resp2 = typist.send(dwell=110, flight=140, dwell_sd=14, flight_sd=20, n=20)
+    assert resp2.status_code == 200
+
+    # Mixed 7D + 13D enrollment buffer samples also normalize uniformly upon baseline creation.
+    s2 = start_session(client, json={"user_id": "mixedbuf"}).json()
+    st2 = crud.get_student(db_session, "mixedbuf")
+    for _ in range(profile_service.ENROLLMENT_WINDOWS - 1):
+        db_session.add(EnrollmentBuffer(
+            student_id=st2.id, avg_dwell_time=110.0, avg_flight_time=140.0,
+            typing_speed=4.2, mouse_velocity=0.0, feature_vector=json.dumps(vec7),
+        ))
+    db_session.commit()
+    t2 = Typist(client, s2, seed=4)
+    final_enr = t2.send(dwell=110, flight=140, dwell_sd=14, flight_sd=20, n=20)
+    assert final_enr.status_code == 200
+    db_session.expire_all()
+    prof2 = db_session.query(BehaviorProfile).filter_by(student_id=st2.id).one()
+    assert {len(v) for v in json.loads(prof2.baseline_vectors)} == {7}
+    assert client.post("/session/start", json={"user_id": "legacy7d", "password": TEST_PASSWORD}).status_code == 200
+

@@ -170,18 +170,37 @@
     "session_takeover_10min": {
       "windows_simulated": 120,
       "legacy_7d_enroll5_tries5": {
-        "impostor_challenged_percent": 59.5,
-        "impostor_passed_stepup_percent": 24.4,
-        "impostor_locked_percent": 44.1,
+        "impostor_challenged_percent": 55.9,
+        "impostor_passed_stepup_percent": 22.3,
+        "impostor_caught_percent": 42.1,
+        "impostor_locked_percent": 42.1,
+        "impostor_flagged_percent": 0.0,
         "genuine_challenged_percent": 50.0,
-        "genuine_locked_percent": 0.0
+        "genuine_locked_percent": 0.0,
+        "genuine_flagged_percent": 0.0,
+        "genuine_phrase_lock_if_challenged_percent": 4.0
       },
-      "hardened_13d_enroll15_tries2": {
-        "impostor_challenged_percent": 71.5,
-        "impostor_passed_stepup_percent": 9.0,
-        "impostor_locked_percent": 68.2,
+      "hardened_13d_enroll15_phrase_locks": {
+        "impostor_challenged_percent": 51.8,
+        "impostor_passed_stepup_percent": 3.8,
+        "impostor_caught_percent": 50.5,
+        "impostor_locked_percent": 50.5,
+        "impostor_flagged_percent": 0.0,
         "genuine_challenged_percent": 7.7,
-        "genuine_locked_percent": 0.0
+        "genuine_locked_percent": 0.0,
+        "genuine_flagged_percent": 0.0,
+        "genuine_phrase_lock_if_challenged_percent": 25.0
+      },
+      "hardened_13d_enroll15_proctor_flag": {
+        "impostor_challenged_percent": 51.8,
+        "impostor_passed_stepup_percent": 3.8,
+        "impostor_caught_percent": 50.5,
+        "impostor_locked_percent": 0.0,
+        "impostor_flagged_percent": 50.5,
+        "genuine_challenged_percent": 7.7,
+        "genuine_locked_percent": 0.0,
+        "genuine_flagged_percent": 0.0,
+        "genuine_phrase_lock_if_challenged_percent": 0.0
       }
     }
   }

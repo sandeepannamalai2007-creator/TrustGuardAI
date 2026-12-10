@@ -135,3 +135,53 @@ def test_confident_step_up_attempts_refine_the_template(client, db_session):
     assert accepted >= 1
     assert 12 < row.n_samples <= 12 + 2 * accepted
     assert len(json.loads(row.samples)) == row.n_samples
+
+
+def test_failed_phrase_step_up_flags_for_proctor_instead_of_locking(client, db_session, fake_clock):
+    import crud
+    import profile_service
+    from config import settings
+    from testing_utils import TEST_PASSWORD, TEST_PIN, Typist
+
+    start = start_session(client, json={"user_id": "flagger"}).json()
+    sid, h = start["session_id"], {"Authorization": f"Bearer {start['access_token']}"}
+    t = Typist(client, start, seed=1)
+    for _ in range(profile_service.ENROLLMENT_WINDOWS):
+        assert t.send().status_code == 200
+
+    owner = _typist(1)
+    assert _enroll(client, sid, h, owner, n=15).status_code == 200
+
+    rng = np.random.default_rng(77)
+    impostor_pair = [_attempt(_typist(9), rng), _attempt(_typist(9), rng)]
+    first = client.post("/session/step-up/verify", json={"session_id": sid, "phrase_attempts": impostor_pair}, headers=h)
+    assert first.status_code == 401
+
+    second = client.post("/session/step-up/verify", json={"session_id": sid, "phrase_attempts": impostor_pair}, headers=h)
+    assert second.status_code == 200
+    body = second.json()
+    assert body["status"] == "flagged"
+    assert body["security_state"] == "HIGH_RISK"
+    assert body["flagged_for_proctor"] is True
+
+    # Student account is NOT locked and can recover via personal PIN (or proctor review).
+    student = crud.get_student(db_session, "flagger")
+    assert student.review_locked_at is None
+    blocked_phrase = client.post("/session/step-up/verify", json={"session_id": sid, "phrase_attempts": impostor_pair}, headers=h)
+    assert blocked_phrase.status_code == 409
+
+    # Passive windows stay HIGH_RISK with proctor flag explanation rather than auto-locking.
+    fake_clock["step"] = 12.0
+    feat = t.send(dwell=190, flight=320, n=20).json()
+    assert feat["security_state"] == "HIGH_RISK"
+    assert feat["step_up_required"] is False
+
+    admin_tok = client.post("/admin/login", json={"admin_pin": settings.ADMIN_PIN}).json()["access_token"]
+    threats = client.get("/admin/threats", headers={"Authorization": f"Bearer {admin_tok}"}).json()
+    assert any(th["session"]["session_id"] == sid and th["severity"] == "high" for th in threats)
+
+    # Personal PIN clears the proctor flag immediately; re-login stays unblocked too.
+    pin_ok = client.post("/session/step-up/verify", json={"session_id": sid, "pin": TEST_PIN}, headers=h)
+    assert pin_ok.status_code == 200
+    assert pin_ok.json()["security_state"] == "NORMAL"
+    assert client.post("/session/start", json={"user_id": "flagger", "password": TEST_PASSWORD}).status_code == 200

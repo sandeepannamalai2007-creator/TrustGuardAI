@@ -114,3 +114,18 @@ test('apiVerifyStepUpPhrase() posts two-attempt phrase_attempts payload', async 
     assert.equal(res.security_state, 'NORMAL');
     assert.deepEqual(sentBody, { session_id: 's1', phrase_attempts: attempts });
 });
+
+test('apiVerifyStepUpPhrase() resolves flagged proctor-review responses cleanly', async () => {
+    const { apiVerifyStepUpPhrase } = await import('./modules/api.js');
+    global.fetch = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'flagged', security_state: 'HIGH_RISK', flagged_for_proctor: true }),
+    });
+
+    const attempts = [[{ key: 't', down: 100, up: 190 }], [{ key: 't', down: 300, up: 390 }]];
+    const res = await apiVerifyStepUpPhrase('s1', attempts, 'tok');
+    assert.equal(res.status, 'flagged');
+    assert.equal(res.security_state, 'HIGH_RISK');
+    assert.equal(res.flagged_for_proctor, true);
+});

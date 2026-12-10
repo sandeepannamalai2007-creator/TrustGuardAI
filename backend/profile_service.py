@@ -77,7 +77,8 @@ def update_student_profile(
         mean_speed = float(sum(s.typing_speed for s in samples) / n)
         mean_mouse = float(sum(s.mouse_velocity for s in samples) / n)
 
-        baseline = [json.loads(s.feature_vector) for s in samples if s.feature_vector]
+        raw_baseline = [json.loads(s.feature_vector) for s in samples if s.feature_vector]
+        baseline = crud._uniform_vectors(raw_baseline)
         crud.clear_enrollment_buffer(db, student_id)
         logger.info(f"[BASELINE READY] {ENROLLMENT_WINDOWS} valid enrollment samples collected. Creating official BehaviorProfile for student {student_id}.")
         return crud.create_behavior_profile(

@@ -77,11 +77,24 @@ initAccountUI(
     () => { if (!sessionId) setStatus(true, "Ready to sign in"); },
 );
 const phraseEnrollment = initPhraseEnrollment(getSessionId, getAccessToken);
+const continueFlaggedBtn = document.getElementById("continueFlaggedBtn");
+if (continueFlaggedBtn) {
+    continueFlaggedBtn.addEventListener("click", () => {
+        lastSecurityState = "HIGH_RISK";
+        hideStepUpModal();
+        takePendingKeys();
+        logTelemetry("[PROCTOR REVIEW] Continuing session under HIGH_RISK while an invigilator reviews.", "warning");
+    });
+}
 initPhraseStepUp(
     getSessionId,
     getAccessToken,
     () => { hideStepUpModal(); onStepUpRecovered(); },
     () => { hideStepUpModal(); lockWorkstation(); },
+    () => {
+        lastSecurityState = "HIGH_RISK";
+        if (continueFlaggedBtn) continueFlaggedBtn.style.display = "block";
+    },
 );
 
 

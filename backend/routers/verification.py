@@ -48,7 +48,8 @@ def verify_step_up(
 ):
     """Prove it's you: 2 consecutive typed attempts at your phrase, or your personal PIN.
 
-    Repeated failed attempts lock the session (default 2 tries per policy); a locked session needs an administrator.
+    Repeated failed phrase checks flag the session HIGH_RISK for a proctor rather than locking out
+    genuine typists; wrong PIN attempts lock the session (default 2 tries per policy).
     """
     ip = client_ip(request)
     actor = token_payload.get("sub", "unknown")
@@ -67,8 +68,8 @@ def verify_step_up(
 
     student = crud.get_student(db, session["user_id"])
 
-    def fail(details: str, http_detail: str, status_code: int = 401):
-        # Repeated wrong answers lock the workstation instead of allowing unlimited guessing.
+    def fail_pin(details: str, http_detail: str, status_code: int = 401):
+        # Repeated wrong PINs lock the workstation instead of allowing brute-forcing.
         failures = session.get("step_up_failures", 0) + 1
         session["step_up_failures"] = failures
         lock_explanations = None
@@ -93,7 +94,57 @@ def verify_step_up(
         metrics_collector.record_step_up_failure()
         raise HTTPException(status_code=status_code, detail=http_detail)
 
+    def fail_or_flag_phrase(details: str, http_detail: str, status_code: int = 401):
+        # Repeated failed phrase attempts flag the session for a proctor instead of
+        # locking out genuine typists ("the model flags, a person decides").
+        failures = session.get("step_up_phrase_failures", 0) + 1
+        session["step_up_phrase_failures"] = failures
+        if failures >= get_policy(db).max_step_up_failures:
+            session.update(
+                security_state="HIGH_RISK",
+                step_up_flagged=True,
+                step_up_completed=False,
+                low_trust_count=0,
+                high_trust_count=0,
+            )
+            flag_msg = f"Typing signature failed {failures} times — flagged for proctor review."
+            save_session(payload.session_id, session)
+            crud.touch_exam_session(
+                db,
+                session.get("exam_session_id"),
+                state="HIGH_RISK",
+                explanations=[flag_msg],
+            )
+            record_audit_event(
+                db=db,
+                actor=actor,
+                action="step_up_failure",
+                target=payload.session_id,
+                result="FAILURE",
+                details=f"{details} {flag_msg}",
+                ip_address=ip,
+            )
+            metrics_collector.record_step_up_failure()
+            logger.warning(f"[SECURITY] Session {payload.session_id} flagged HIGH_RISK for proctor review after {failures} failed phrase checks.")
+            return {
+                "status": "flagged",
+                "message": "Typing signature did not match — session flagged for proctor review. Enter your personal step-up PIN to clear now, or continue while an invigilator reviews.",
+                "security_state": "HIGH_RISK",
+                "flagged_for_proctor": True,
+            }
+        save_session(payload.session_id, session)
+        crud.touch_exam_session(db, session.get("exam_session_id"), state=session["security_state"])
+        record_audit_event(db=db, actor=actor, action="step_up_failure", target=payload.session_id,
+                           result="FAILURE", details=details, ip_address=ip)
+        metrics_collector.record_step_up_failure()
+        raise HTTPException(status_code=status_code, detail=http_detail)
+
     if payload.phrase_attempts is not None:
+        if session.get("step_up_flagged"):
+            raise HTTPException(
+                status_code=409,
+                detail="Typing signature checks exhausted — session is flagged for proctor review. Use your step-up PIN or wait for an invigilator.",
+            )
         if len(payload.phrase_attempts) < REQUIRED_STEP_UP_PHRASE_REPS:
             raise HTTPException(
                 status_code=422,
@@ -108,12 +159,12 @@ def verify_step_up(
             try:
                 x = phrase_vector([e.model_dump() for e in attempt], row.phrase)
             except PhraseError as e:
-                fail(f"Invalid typing-signature attempt: {e}", f"Typing attempt rejected: {e}", 422)
+                return fail_or_flag_phrase(f"Invalid typing-signature attempt: {e}", f"Typing attempt rejected: {e}", 422)
             vectors.append(x)
             scores.append(verifier.similarity(tpl, x))
         min_score = min(scores)
         if min_score < PHRASE_ACCEPT_THRESHOLD:
-            fail(
+            return fail_or_flag_phrase(
                 f"Typing signature mismatch (min similarity {min_score:.1f} < {PHRASE_ACCEPT_THRESHOLD:.0f} across {len(scores)} attempts).",
                 f"Typing signature did not match (lowest similarity {min_score:.0f}/100)",
             )
@@ -130,7 +181,7 @@ def verify_step_up(
         )
     elif payload.pin is not None:
         if not verify_secret(payload.pin, student.pin_hash if student else None):
-            fail("Invalid step-up PIN.", "Invalid step-up PIN")
+            fail_pin("Invalid step-up PIN.", "Invalid step-up PIN")
         method = "PIN"
     else:
         raise HTTPException(status_code=422, detail="Provide either phrase_attempts or pin")
@@ -141,7 +192,9 @@ def verify_step_up(
         high_trust_count=0,
         trust_ewma=100.0,
         step_up_completed=True,
+        step_up_flagged=False,
         step_up_failures=0,
+        step_up_phrase_failures=0,
         last_trust_score=100.0,
     )
     session.pop("dwell_buffer", None)

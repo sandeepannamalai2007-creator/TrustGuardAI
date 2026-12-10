@@ -330,6 +330,17 @@ def get_student_feature_history(db: Session, student_id: int):
 MAX_BASELINE_VECTORS = 50
 
 
+def _uniform_vectors(vectors: list[list[float]], extra: list[float] | None = None) -> list[list[float]]:
+    """Keep baseline vectors rectangular; pre-13D profiles retain their existing 7D prefix."""
+    combined = [list(v) for v in vectors if v]
+    if extra is not None:
+        combined.append(list(extra))
+    if not combined:
+        return []
+    dim = min(len(v) for v in combined)
+    return [[float(x) for x in v[:dim]] for v in combined]
+
+
 def get_baseline_vectors(profile: BehaviorProfile) -> list[list[float]]:
     if not profile or not profile.baseline_vectors:
         return []
@@ -341,8 +352,7 @@ def get_baseline_vectors(profile: BehaviorProfile) -> list[list[float]]:
 
 def append_baseline_vector(db: Session, profile: BehaviorProfile, vector: list[float]):
     """Add a trusted window to the user's baseline, keeping the newest MAX_BASELINE_VECTORS."""
-    vectors = get_baseline_vectors(profile)
-    vectors.append([float(v) for v in vector])
+    vectors = _uniform_vectors(get_baseline_vectors(profile), extra=vector)
     profile.baseline_vectors = json.dumps(vectors[-MAX_BASELINE_VECTORS:])
     db.commit()
     db.refresh(profile)

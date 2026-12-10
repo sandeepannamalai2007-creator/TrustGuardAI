@@ -171,16 +171,21 @@ def adaptive_window(b: Bench, n_enroll: int = 200) -> dict:
 
 
 def session_takeover_simulation(b: Bench, n_windows: int = 120) -> dict:
-    """Simulate a 10-minute (120 x 5s) continuous session and impostor takeovers on held-out subjects 26-51."""
+    """Simulate a 10-minute (120 x 5s) continuous session and impostor takeovers on held-out subjects 26-51.
+
+    Both genuine users and impostors run under the exact same adaptation rule (no label leakage).
+    """
     held_out = b.subjects[25:]
 
-    def _simulate(X, *, n_enroll, margin, prior_scale, prior_weight, use_ewma, tries, step_reps, phrase_thr):
-        def _run_stream(w_en_pool, p_en, w_stream, p_stream, adapt):
+    def _simulate(
+        X, *, n_enroll, margin, prior_scale, prior_weight, use_ewma, tries, step_reps, phrase_thr, lock_on_phrase_fail
+    ):
+        def _run_stream(w_en_pool, p_en, w_stream, p_stream):
             base = list(w_en_pool[:n_enroll])
             t_w = verifier.fit(base, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
             t_p = verifier.fit(list(p_en), margin=verifier.PHRASE_MARGIN)
             state, low, high, ewma, done, fails = "NORMAL", 0, 0, None, False, 0
-            challenged, ever_passed, pi = False, False, 0
+            flagged, challenged, ever_passed, pi = False, False, False, 0
 
             for w in w_stream[:n_windows]:
                 if state == "LOCKED":
@@ -191,31 +196,32 @@ def session_takeover_simulation(b: Bench, n_windows: int = 120) -> dict:
                     metric = ewma
                 else:
                     metric = sim
-                if metric < 50.0:
-                    low += 1
-                    high = 0
-                    if low >= 3:
-                        old = state
-                        state = {"NORMAL": "SUSPICIOUS", "SUSPICIOUS": "HIGH_RISK", "HIGH_RISK": "LOCKED"}[state]
-                        low = 0
-                        if state != old:
-                            done = False
-                else:
-                    high += 1
-                    low = 0
-                    if high >= 2 and state != "NORMAL":
-                        state = "SUSPICIOUS" if state == "HIGH_RISK" else "NORMAL"
-                        if state == "NORMAL":
-                            done = False
+                if not flagged:
+                    if metric < 50.0:
+                        low += 1
                         high = 0
-                min_h = 2 if use_ewma else 3
-                min_t = 60.0 if use_ewma else 70.0
-                if adapt and state == "NORMAL" and high >= min_h and sim >= min_t:
-                    base = (base + [w])[-50:]
-                    t_w = verifier.fit(base, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
+                        if low >= 3:
+                            old = state
+                            state = {"NORMAL": "SUSPICIOUS", "SUSPICIOUS": "HIGH_RISK", "HIGH_RISK": "LOCKED"}[state]
+                            low = 0
+                            if state != old:
+                                done = False
+                    else:
+                        high += 1
+                        low = 0
+                        if high >= 2 and state != "NORMAL":
+                            state = "SUSPICIOUS" if state == "HIGH_RISK" else "NORMAL"
+                            if state == "NORMAL":
+                                done = False
+                            high = 0
+                    min_h = 2 if use_ewma else 3
+                    min_t = 60.0 if use_ewma else 70.0
+                    if state == "NORMAL" and high >= min_h and sim >= min_t:
+                        base = (base + [w])[-50:]
+                        t_w = verifier.fit(base, margin=margin, prior_scale=prior_scale, prior_weight=prior_weight)
                 if state == "LOCKED":
                     break
-                if state in ("SUSPICIOUS", "HIGH_RISK") and not done:
+                if state in ("SUSPICIOUS", "HIGH_RISK") and not done and not flagged:
                     challenged = True
                     while fails < tries:
                         scores = []
@@ -228,46 +234,78 @@ def session_takeover_simulation(b: Bench, n_windows: int = 120) -> dict:
                             break
                         fails += 1
                         if fails >= tries:
-                            state = "LOCKED"
+                            if lock_on_phrase_fail:
+                                state = "LOCKED"
+                            else:
+                                state = "HIGH_RISK"
+                                flagged = True
+                                low = 0
+                                high = 0
                             break
-            return challenged, ever_passed, state == "LOCKED"
+            caught = (state == "LOCKED") or flagged
+            return challenged, ever_passed, state == "LOCKED", flagged, caught
 
         rng = np.random.default_rng(SEED)
-        g_chal, g_lock, i_chal, i_pass, i_lock = [], [], [], [], []
+        g_chal, g_lock, g_flag, g_phrase_lock = [], [], [], []
+        i_chal, i_pass, i_lock, i_flag, i_caught = [], [], [], [], []
+        attempts_per_challenge = tries * step_reps
         for s in held_out:
             r = b.rows[s]
             w_en_pool, w_gen = X[r[:N_ENROLL]], X[r[N_ENROLL:]]
             p_en, p_gen = b.phrase[r[:15]], b.phrase[r[N_ENROLL:]]
 
-            gc, _, gl = _run_stream(w_en_pool, p_en, w_gen, p_gen, adapt=True)
+            t_p = verifier.fit(list(p_en), margin=verifier.PHRASE_MARGIN)
+            p_scores = verifier.similarity_many(t_p, p_gen)
+            chunks = [p_scores[k : k + attempts_per_challenge] for k in range(0, len(p_scores) - attempts_per_challenge + 1, attempts_per_challenge)]
+            if lock_on_phrase_fail and chunks:
+                g_phrase_lock.append(np.mean([
+                    all(min(c[t * step_reps : (t + 1) * step_reps]) < phrase_thr for t in range(tries))
+                    for c in chunks
+                ]))
+            else:
+                g_phrase_lock.append(0.0)
+
+            gc, _, gl, gf, _ = _run_stream(w_en_pool, p_en, w_gen, p_gen)
             g_chal.append(gc)
             g_lock.append(gl)
+            g_flag.append(gf)
             others = [o for o in held_out if o != s]
             for o in rng.choice(others, size=15, replace=False):
                 ro = b.rows[o][:N_ENROLL]
-                ic, ip, il = _run_stream(w_en_pool, p_en, X[ro], b.phrase[ro], adapt=False)
+                ic, ip, il, iflag, icaught = _run_stream(w_en_pool, p_en, X[ro], b.phrase[ro])
                 i_chal.append(ic)
                 i_pass.append(ip)
                 i_lock.append(il)
+                i_flag.append(iflag)
+                i_caught.append(icaught)
 
         return {
             "impostor_challenged_percent": round(100 * float(np.mean(i_chal)), 1),
             "impostor_passed_stepup_percent": round(100 * float(np.mean(i_pass)), 1),
+            "impostor_caught_percent": round(100 * float(np.mean(i_caught)), 1),
             "impostor_locked_percent": round(100 * float(np.mean(i_lock)), 1),
+            "impostor_flagged_percent": round(100 * float(np.mean(i_flag)), 1),
             "genuine_challenged_percent": round(100 * float(np.mean(g_chal)), 1),
             "genuine_locked_percent": round(100 * float(np.mean(g_lock)), 1),
+            "genuine_flagged_percent": round(100 * float(np.mean(g_flag)), 1),
+            "genuine_phrase_lock_if_challenged_percent": round(100 * float(np.mean(g_phrase_lock)), 1),
         }
 
     return {
         "windows_simulated": n_windows,
         "legacy_7d_enroll5_tries5": _simulate(
             b.window, n_enroll=5, margin=3.5, prior_scale=None, prior_weight=0.0,
-            use_ewma=False, tries=5, step_reps=1, phrase_thr=50.0,
+            use_ewma=False, tries=5, step_reps=1, phrase_thr=50.0, lock_on_phrase_fail=True,
         ),
-        "hardened_13d_enroll15_tries2": _simulate(
+        "hardened_13d_enroll15_phrase_locks": _simulate(
             b.window13, n_enroll=15, margin=verifier.WINDOW_MARGIN,
             prior_scale=verifier.WINDOW_PRIOR_SCALE, prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
-            use_ewma=True, tries=2, step_reps=2, phrase_thr=52.0,
+            use_ewma=True, tries=2, step_reps=2, phrase_thr=52.0, lock_on_phrase_fail=True,
+        ),
+        "hardened_13d_enroll15_proctor_flag": _simulate(
+            b.window13, n_enroll=15, margin=verifier.WINDOW_MARGIN,
+            prior_scale=verifier.WINDOW_PRIOR_SCALE, prior_weight=verifier.WINDOW_PRIOR_WEIGHT,
+            use_ewma=True, tries=2, step_reps=2, phrase_thr=52.0, lock_on_phrase_fail=False,
         ),
     }
 
@@ -355,10 +393,16 @@ def main():
     print(f"window adaptive threshold (n=200): fixed50 FAR {wat['fixed_50']['far_percent']}% FRR {wat['fixed_50']['frr_percent']}% | "
           f"adaptive FAR {wat['adaptive']['far_percent']}% FRR {wat['adaptive']['frr_percent']}%")
     print(
-        f"10-min simulation (legacy vs hardened): "
-        f"imp_lock {sim['legacy_7d_enroll5_tries5']['impostor_locked_percent']}% -> {sim['hardened_13d_enroll15_tries2']['impostor_locked_percent']}% | "
-        f"imp_pass {sim['legacy_7d_enroll5_tries5']['impostor_passed_stepup_percent']}% -> {sim['hardened_13d_enroll15_tries2']['impostor_passed_stepup_percent']}% | "
-        f"gen_chal {sim['legacy_7d_enroll5_tries5']['genuine_challenged_percent']}% -> {sim['hardened_13d_enroll15_tries2']['genuine_challenged_percent']}%"
+        f"10-min simulation (symmetric adapt; legacy vs phrase-lock vs proctor-flag): "
+        f"imp_caught {sim['legacy_7d_enroll5_tries5']['impostor_caught_percent']}% -> "
+        f"{sim['hardened_13d_enroll15_phrase_locks']['impostor_caught_percent']}% -> "
+        f"{sim['hardened_13d_enroll15_proctor_flag']['impostor_caught_percent']}% | "
+        f"imp_pass {sim['legacy_7d_enroll5_tries5']['impostor_passed_stepup_percent']}% -> "
+        f"{sim['hardened_13d_enroll15_proctor_flag']['impostor_passed_stepup_percent']}% | "
+        f"gen_chal {sim['legacy_7d_enroll5_tries5']['genuine_challenged_percent']}% -> "
+        f"{sim['hardened_13d_enroll15_proctor_flag']['genuine_challenged_percent']}% | "
+        f"gen_lock_if_chal {sim['hardened_13d_enroll15_phrase_locks']['genuine_phrase_lock_if_challenged_percent']}% -> "
+        f"{sim['hardened_13d_enroll15_proctor_flag']['genuine_phrase_lock_if_challenged_percent']}%"
     )
     for r in operating["phrase_adaptive"]:
         print(f"adaptive phrase, 15 enroll + {r['later_attempts']:>3} attempts: FAR {r['far_percent']:>5.1f}%  FRR {r['frr_percent']:>5.1f}%")

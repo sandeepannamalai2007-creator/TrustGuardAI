@@ -29,7 +29,7 @@ All numbers come from `python ml/benchmark.py`, using the standard protocol on t
 
 - **Why per-user models:** a global anomaly detector only learns what *normal human* typing looks like, and an impostor is also a normal human. Verification needs a model **per user**.
 - **Sanity check:** 9.5% matches the published figure for this detector on this dataset (Killourhy & Maxion, 2009).
-- **10-minute session impact (`benchmark.json`):** upgrading to 13D quantile windows, 15-window baseline enrollment with small-sample shrinkage, seeded EWMA trust smoothing, and 2-try × 2-repetition step-up cut genuine false challenges from **50.0% → 7.7%** (0% false locks) and lifted impostor takeovers locked out from **44.1% → 68.2%** (`9.0%` impostor step-up escapes vs `24.4%`).
+- **10-minute session impact (`benchmark.json`, symmetric genuine/impostor adaptation):** upgrading to 13D quantile windows, 15-window baseline enrollment with small-sample shrinkage, seeded EWMA trust smoothing, and 2-try × 2-repetition step-up cuts genuine false challenges from **50.0% → 7.7%**, reduces impostor step-up escapes from **22.3% → 3.8%**, and catches **50.5%** (vs **42.1%** locked under legacy rules) of impostors within 10 minutes. Locking accounts after failed phrase attempts would falsely lock **25.0%** (~1 in 4) of challenged genuine students, so repeated phrase failures **flag `HIGH_RISK` for a proctor** (**0.0%** phrase auto-locks), with personal PIN fallback.
 - **Phrase adaptation:** threshold 52, held-out users, 15 enrollment attempts: single-attempt FAR drops from **28.6%** to **16.2% after 50 attempts** and **5.6% after ~185** (and interactive step-up requires 2 consecutive matching attempts).
 
 <p align="center"><img src="ml/evaluation_results/det_curve.png" alt="Error trade-off curves: global model vs per-user models" width="520"></p>
@@ -50,8 +50,9 @@ graph TD
     H -->|3 low smoothed windows| I[SUSPICIOUS -> HIGH_RISK -> LOCKED]
     I --> J[Step-up: type signature phrase 2x or PIN]
     J -->|both match your phrase template| K[Back to NORMAL]
-    G --> L[Hash-chained audit log + Prometheus metrics]
-    B -.-> M[Global Isolation Forest: plausibility, monitoring only]
+    J -->|phrase fails twice| L[Flag HIGH_RISK for proctor]
+    G --> M[Hash-chained audit log + Prometheus metrics]
+    B -.-> N[Global Isolation Forest: plausibility, monitoring only]
 ```
 
 1. **Continuous window check (passive).** Every 5 seconds the browser sends the raw press and release times of the keys typed since the last check, with a one-time nonce. The server checks the timings are physically possible, then computes 13 features over your last ~20 keystrokes:
@@ -59,8 +60,8 @@ graph TD
    - active typing speed, hold/flight ratio, and pause frequency
 
    These are scored against **your** baseline with a scaled-Manhattan verifier + small-sample prior shrinkage (`ml/verifier.py`) smoothed by a seeded EWMA (`alpha = 0.45`).
-2. **Typing signature (active).** You type `trustguard` 15 times to enroll. The timing of every key and key pair becomes a personal template. At step-up, **2 consecutive attempts** are checked against it (default `max_step_up_failures = 2`), and accepted attempts refine the template.
-3. **State machine.** One noisy window changes nothing. Three low smoothed windows in a row escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`, and two good smoothed windows de-escalate. Zero-variance timing (scripted input) locks immediately, and only an admin can unlock.
+2. **Typing signature (active).** You type `trustguard` 15 times to enroll. The timing of every key and key pair becomes a personal template. At step-up, **2 consecutive attempts** are checked against it (and accepted attempts refine the template). If the typing signature fails `max_step_up_failures` times (`2`), the session is **flagged `HIGH_RISK` for proctor review** (rather than automatically locking out genuine typists), while your personal **step-up PIN** can still clear it right away.
+3. **State machine.** One noisy window changes nothing. Three low smoothed windows in a row escalate `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`, and two good smoothed windows de-escalate. Once flagged for proctor review on failed phrase checks, only a proctor (`Clear flag` / `Lock session`) or valid step-up PIN clears `HIGH_RISK`. Zero-variance timing (scripted input) locks immediately, and only an admin can unlock.
 4. **Poisoning shield.** A window joins your baseline (up to 50 windows) only with high trust and similarity (`>= 60%`), in `NORMAL` state, after consecutive good windows. This stops an attacker from slowly teaching the profile their own rhythm.
 
 Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECISIONS.md`](docs/DESIGN_DECISIONS.md).
@@ -74,12 +75,12 @@ Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECIS
 ## ✨ Features
 
 - 🧠 **Per-user keystroke verification:** explainable scores, with each response naming the features that differ most from your baseline.
-- 🔏 **Typing-signature enrollment and behavioural step-up**, with an adaptive template and a personal PIN fallback.
+- 🔏 **Typing-signature enrollment and behavioural step-up**, with an adaptive template, proctor flagging on phrase mismatch, and a personal PIN fallback.
 - 🔑 **Accounts:**
   - password sign-in and a personal step-up PIN, both hashed with scrypt
   - no user enumeration
   - 15-minute per-account lock after 5 wrong passwords
-- 🚨 **Security state machine** with seeded EWMA & hysteresis. 2 wrong step-up answers lock the session.
+- 🚨 **Security state machine** with seeded EWMA & hysteresis. Failed phrase checks flag `HIGH_RISK` for a proctor; 2 wrong PIN attempts lock the session.
 - 🤖 **Bot detection** for zero-variance and low-entropy timing.
 - 🔐 **Session-scoped JWTs.** Every request checks that the token's user and session match.
 - 📋 **Tamper-evident audit log.** Events are linked with a SHA-256 hash chain, and there's a verification endpoint.
@@ -90,7 +91,7 @@ Why each of these choices was made, and what it costs, is in [`docs/DESIGN_DECIS
   - migrations on startup
   - one-click Render demo (`render.yaml`)
 - 🧪 **CI:**
-  - 136 Python tests, 9 student-app Node tests and 33 console Vitest tests
+  - 139 Python tests, 10 student-app Node tests and 33 console Vitest tests
   - Ruff, pip-audit, npm audit, Gitleaks and Trivy
   - a full Docker Compose smoke test
 

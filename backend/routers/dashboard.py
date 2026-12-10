@@ -234,7 +234,8 @@ def session_behavior(session_id: str, db: Session = Depends(get_db)):
 
     baseline = {}
     for name in _STORED:
-        values = [v[WINDOW_FEATURES.index(name)] for v in vectors if len(v) == len(WINDOW_FEATURES)]
+        idx = WINDOW_FEATURES.index(name)
+        values = [v[idx] for v in vectors if len(v) > idx]
         if values:
             mean = sum(values) / len(values)
             spread = (sum((x - mean) ** 2 for x in values) / max(len(values) - 1, 1)) ** 0.5

@@ -119,7 +119,9 @@ def override_unlock(
         high_trust_count=0,
         trust_ewma=100.0,
         step_up_completed=True,
+        step_up_flagged=False,
         step_up_failures=0,
+        step_up_phrase_failures=0,
         last_trust_score=100.0,
     )
     session.pop("dwell_buffer", None)

@@ -11,7 +11,7 @@ The main choices behind TrustGuard AI, what was considered instead, and what eac
 **Why:**
 - Keystroke dynamics is a *verification* problem: "is this the enrolled user?"
 - The first version used one Isolation Forest trained on everyone's typing. It learns what *normal human typing* looks like, but an impostor is also a normal human.
-- On the CMU benchmark that design scores **47.5% EER**, close to a coin flip. The same 7 features with a per-user model score **22.8%**.
+- On the CMU benchmark that design scores **47.5% EER**, close to a coin flip. A per-user model on 7 summary features scores **22.8%**, and expanding to 13 features with dwell/flight quantiles improves that to **17.6%**.
 
 **Alternatives tried:**
 - Blending the global model back in at 70/30: worse.
@@ -40,32 +40,33 @@ The Isolation Forest is slightly more accurate, but scaled Manhattan:
 
 ## 3. Two checks: a passive one and an active one
 
-- **Passive, continuous:** 7 summary features of the last ~20 keystrokes every 5 seconds. It's cheap and invisible, but weak (22.8% EER), because averaging throws away the per-key-pair timing that identifies a typist.
-- **Active, on demand:** typing the phrase `trustguard`, scored on all 28 hold and key-pair timings. It's much stronger (9.5% EER with enough enrollment data), but it interrupts the user.
+- **Passive, continuous:** 13 summary features (mean, SD, and 10th/50th/90th percentiles plus speed, hold/flight ratio, and pauses) of the last ~20 keystrokes every 5 seconds. It's cheap and invisible, though weak compared to raw key pairs (**17.6% EER**), because averaging still discards key identities. Small-sample MAD shrinkage (`n=15` enrollment windows) prevents early baselines from collapsing.
+- **Active, on demand:** typing the phrase `trustguard` (2 consecutive passing attempts at step-up), scored on all 28 hold and key-pair timings. It's much stronger (**9.5% EER** with enough enrollment data), though **~25%** of challenged genuine typists fail a strict 2×2 phrase check—so failing the phrase check **flags the session `HIGH_RISK` for a proctor** instead of automatically locking out real students.
 
 The passive check is deliberately **lenient**, meaning few false alarms. Its job is to notice a big change and ask for the active check, not to lock people out on a noisy reading.
 
-## 4. A state machine with hysteresis instead of acting on every score
+## 4. A state machine with hysteresis and seeded EWMA
 
 `NORMAL → SUSPICIOUS → HIGH_RISK → LOCKED`:
-- It takes **3 low windows in a row** to move one step up, and 2 good windows to move one step down.
-- Single noisy windows (a pause, a typo burst) change nothing.
+- Smooths trust via seeded EWMA (`alpha = 0.45`) so single lucky windows cannot wipe an impostor's downward trend, while isolated genuine pauses do not immediately trigger warnings.
+- It takes **3 low smoothed windows in a row** to move one step up, and 2 good smoothed windows to move one step down.
+- Failing the typing-signature step-up twice flags the session **`HIGH_RISK` for a proctor** (`step_up_flagged=True`)—holding the session out of `NORMAL` without automatically locking out genuine students (`Clear flag` / `Lock session` in the console, or valid PIN to clear).
 - Zero-variance timing (scripted input) locks immediately.
-- `LOCKED` can only be cleared by an administrator. Before this fix, a locked session could step itself back to `NORMAL`.
+- `LOCKED` can only be cleared by an administrator.
 
 ## 5. Calibrated 0–100 scores
 
 Each template stores `d_ref`: the median distance of its own enrollment samples from the rest (leave-one-out), times a margin. Similarity is `100 · 0.5^(d / d_ref)`, so **50 is always the accept/reject line**, whatever the user's natural variability.
 
-The margins were tuned on CMU subjects 1–25 and reported on subjects 26–51. Tuning and testing on the same people would have overstated the results.
+The margins and dev prior scale were tuned on CMU subjects 1–25 and reported on subjects 26–51. Tuning and testing on the same people would have overstated the results.
 
 ## 6. Templates that adapt, and how they're protected from poisoning
 
 Typing drifts over weeks, so templates must adapt. An attacker could exploit that by slowly teaching the profile their own rhythm.
 
-- **Window baseline:** a window is added only if trust ≥ 70, similarity ≥ 60, the session is `NORMAL`, and there were ≥ 3 good windows in a row. The newest 50 windows are kept.
-- **Phrase template:** every accepted step-up attempt is added (newest 60 kept). False accepts fall from **33.8% → 20.4%** after 50 attempts and **→ 7.6%** after ~185, with false rejects unchanged or lower.
-- **The cost:** an impostor attempt that gets accepted is also learned. That's why re-enrollment is only allowed from a `NORMAL` session.
+- **Window baseline:** a window is added only if trust ≥ 60, similarity ≥ 60, the session is `NORMAL`, and there were ≥ 2 good windows in a row. Pre-13D `7D` baselines preserve their `7D` width cleanly across adaptation. The newest 50 windows are kept.
+- **Phrase template:** every accepted step-up attempt (`>= 52`) is added (newest 60 kept). At threshold 52, false accepts fall from **28.6% → 16.2%** after 50 attempts and **→ 5.6%** after ~185.
+- **The cost:** an impostor attempt that gets accepted is also learned. That's why step-up asks for 2 consecutive passing attempts and re-enrollment is only allowed from a `NORMAL` session.
 
 ## 7. Accounts and secrets
 
@@ -74,7 +75,7 @@ Typing drifts over weeks, so templates must adapt. An attacker could exploit tha
 - **Brute-force protection** at two levels:
   - a per-IP/identity rate limit (slowapi; backed by Redis in production)
   - a **per-account lock** for 15 minutes after 5 wrong passwords
-- **Step-up:** 5 wrong answers lock the session.
+- **Step-up:** 2 wrong phrase checks flag `HIGH_RISK` for a proctor (without locking out genuine students); 2 wrong PIN answers lock the session and account.
 
 ## 8. Training and serving use one feature definition
 

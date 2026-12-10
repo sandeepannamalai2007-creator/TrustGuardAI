@@ -81,6 +81,12 @@ const FEATURE: Record<string, { label: string; unit: string; more: string; less:
   typing_speed_cps: { label: "Typing speed", unit: "keys/s", more: "Typing is faster than usual", less: "Typing is slower than usual" },
   dwell_flight_ratio: { label: "Hold to gap ratio", unit: "", more: "Holds are long relative to gaps", less: "Holds are short relative to gaps" },
   pause_frequency: { label: "Pauses per 10 keys", unit: "", more: "More pauses than usual", less: "Fewer pauses than usual" },
+  dwell_q10_ms: { label: "10th-percentile hold time", unit: "ms", more: "Fastest key holds are longer than usual", less: "Fastest key holds are shorter than usual" },
+  dwell_q50_ms: { label: "Median hold time", unit: "ms", more: "Median key hold is longer than usual", less: "Median key hold is shorter than usual" },
+  dwell_q90_ms: { label: "90th-percentile hold time", unit: "ms", more: "Longest key holds are longer than usual", less: "Longest key holds are shorter than usual" },
+  flight_q10_ms: { label: "10th-percentile gap", unit: "ms", more: "Fastest key gaps are longer than usual", less: "Fastest key gaps are shorter than usual" },
+  flight_q50_ms: { label: "Median gap between keys", unit: "ms", more: "Median gap between keys is longer than usual", less: "Median gap between keys is shorter than usual" },
+  flight_q90_ms: { label: "90th-percentile gap", unit: "ms", more: "Longest key gaps are longer than usual", less: "Longest key gaps are shorter than usual" },
 };
 
 export interface Reason {

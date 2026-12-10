@@ -150,6 +150,7 @@ describe("threats", () => {
     const detail = screen.getByRole("region", { name: "Threat detail" });
     await waitFor(() => expect(within(detail).getByRole("heading", { level: 2 })).toHaveTextContent("Ravi Kumar: typing no longer matches their profile"));
     expect(within(detail).getByText(/Ask an invigilator to check the student's ID/)).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Clear flag" })).toBeInTheDocument();
   });
 
   it("says when nothing is flagged", async () => {

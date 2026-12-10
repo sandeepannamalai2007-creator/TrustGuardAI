@@ -42,9 +42,13 @@ def compare_with_profile(
     x = window_vector(features_dict)
 
     vectors = crud.get_baseline_vectors(profile)
-    if len(vectors) >= verifier.MIN_ENROLLMENT_SAMPLES:
+    if vectors:
+        dim = min(len(v) for v in vectors)
+        if dim >= 7 and any(len(v) != dim for v in vectors):
+            vectors = [[float(val) for val in v[:dim]] for v in vectors]
+    if len(vectors) >= verifier.MIN_ENROLLMENT_SAMPLES and 7 <= len(vectors[0]) <= len(x):
         dim = len(vectors[0])
-        sample_x = x[:dim] if len(x) >= dim else x
+        sample_x = x[:dim]
         if dim <= len(verifier.WINDOW_PRIOR_SCALE):
             template = verifier.fit(
                 vectors,

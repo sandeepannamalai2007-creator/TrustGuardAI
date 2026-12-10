@@ -148,12 +148,14 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
     # so refreshing or signing out cannot reset risk escalation without step-up verification.
     carry_state = "NORMAL"
     carry_low = 0
+    carry_flagged = False
     latest = crud.latest_exam_session(db, student.id)
     if latest is not None and latest.security_state in ("SUSPICIOUS", "HIGH_RISK") and latest.last_seen_at is not None:
         last_seen = latest.last_seen_at.replace(tzinfo=None) if latest.last_seen_at.tzinfo else latest.last_seen_at
         if last_seen >= _now() - timedelta(minutes=pol.session_timeout_minutes):
             carry_state = latest.security_state
             carry_low = int(latest.low_windows or 0)
+            carry_flagged = carry_state == "HIGH_RISK" and "flagged for proctor" in (latest.last_explanations or "").lower()
 
     session = create_session(
         payload.user_id,
@@ -161,6 +163,7 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         ttl_seconds=pol.session_timeout_minutes * 60,
         security_state=carry_state,
         low_trust_count=carry_low,
+        step_up_flagged=carry_flagged,
     )
     # DB-backed exam session so trust logs can be tied back to this session.
     exam_session = crud.create_exam_session(
@@ -171,6 +174,12 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         security_state=carry_state,
         low_windows=carry_low,
     )
+    if carry_flagged:
+        crud.touch_exam_session(
+            db,
+            exam_session.id,
+            explanations=["Typing signature failed — flagged for proctor review."],
+        )
     set_exam_session_id(session["session_id"], exam_session.id)
 
     access_token = create_access_token(
@@ -196,7 +205,7 @@ def start_session(request: Request, payload: StartSessionRequest, db: Session = 
         token_type="bearer",
         window_nonce=session["window_nonce"],
         security_state=carry_state,
-        step_up_required=carry_state in ("SUSPICIOUS", "HIGH_RISK"),
+        step_up_required=carry_state in ("SUSPICIOUS", "HIGH_RISK") and not carry_flagged,
     )
 
 

@@ -141,7 +141,7 @@ Deletes expired enrollment buffers and trust logs according to `enrollment_reten
 | `adaptive_threshold` | false | – | Shift the threshold ±15 per student by how steady their typing is (off by default; see `docs/ML_EVALUATION.md`) |
 | `escalation_windows` | 3 | 1–10 | Low smoothed windows in a row to move up one state |
 | `deescalation_windows` | 2 | 1–10 | Good smoothed windows in a row to move down one state |
-| `max_step_up_failures` | 2 | 1–10 | Failed step-ups before the session and account lock |
+| `max_step_up_failures` | 2 | 1–10 | Failed step-up PIN attempts before locking (or failed phrase attempts before flagging `HIGH_RISK` for a proctor) |
 | `max_failed_logins` | 5 | 3–20 | Wrong passwords before sign-in pauses |
 | `login_lockout_minutes` | 15 | 1–1440 | Length of that pause |
 | `session_timeout_minutes` | 60 | 10–720 | Lifetime of tokens issued at sign-in |
@@ -162,7 +162,7 @@ Clears an account's review lock, for example after an invigilator has checked th
 - `200` — unlocked; the student can sign in again.
 - `403` — wrong admin PIN (audit-logged). `404` — no locked account with that user ID.
 
-`POST /session/override/unlock` also clears the account lock of that session's user.
+`POST /session/override/unlock` also clears the account lock (or proctor flag) of that session's user.
 
 ## `GET /session/history`
 Retrieves the audit log of all session evaluation histories.
@@ -198,7 +198,9 @@ Returns the health status of the API.
 ---
 
 ## `POST /session/step-up/verify`
-Step-up re-authentication. Send **either** two consecutive attempts at the user's typing-signature phrase (`phrase_attempts`, each scored ≥ 52 against their personal template) **or** the user's own step-up PIN (set at registration). Resets the session, `trust_ewma`, and rolling buffers back to `NORMAL` on success. After `max_step_up_failures` failed tries (default 2) the session is `LOCKED`, and only an administrator can unlock it.
+Step-up re-authentication. Send **either** two consecutive attempts at the user's typing-signature phrase (`phrase_attempts`, each scored ≥ 52 against their personal template) **or** the user's own step-up PIN (set at registration). Restores the session, `trust_ewma`, and rolling buffers back to `NORMAL` on success.
+
+After `max_step_up_failures` failed phrase attempts (default 2), the endpoint returns `200` with `"status": "flagged"`, `"security_state": "HIGH_RISK"`, and `"flagged_for_proctor": true` instead of locking out genuine typists—handing review to a proctor (while still accepting a valid step-up PIN). Wrong **PIN** attempts reaching `max_step_up_failures` lock the session (`423 Locked`), requiring an administrator to unlock.
 
 **Request Schema:**
 ```json
@@ -212,7 +214,7 @@ Step-up re-authentication. Send **either** two consecutive attempts at the user'
 }
 ```
 
-**Response Schema:**
+**Response Schema (`success` or `flagged`):**
 ```json
 {
   "status": "success",
@@ -223,9 +225,9 @@ Step-up re-authentication. Send **either** two consecutive attempts at the user'
 ```
 
 **Error Codes:**
-- `401 Unauthorized` — Typing signature did not match, or wrong PIN.
-- `423 Locked` — The session is locked (failed attempts reaching policy limit, or escalated by the state machine). An administrator must unlock it.
-- `409 Conflict` — `phrase_attempts` sent but the user has no typing signature enrolled.
+- `401 Unauthorized` — Typing signature did not match (before reaching flag threshold), or wrong PIN.
+- `423 Locked` — The session is locked (too many wrong PIN guesses, scripted bot, or admin lock). An administrator must unlock it.
+- `409 Conflict` — `phrase_attempts` sent without an enrolled template, or after phrase checks already flagged the session for proctor review.
 - `422 Unprocessable Entity` — Missing credential, legacy single `phrase_attempt` sent instead of 2 `phrase_attempts`, or malformed/implausible timings.
 
 ## `GET /biometrics/phrase/status`

@@ -84,7 +84,10 @@ def calculate_trust_score(
             entropy_penalty = max(0.5, entropy_val)
             logger.warning(f"[SECURITY ALERT] Low Shannon entropy detected: {entropy_val:.3f}")
 
-    return round(float(similarity_score) * entropy_penalty, 2)
+    score = round(float(similarity_score) * entropy_penalty, 2)
+    if has_usable_biometric_signal(features):
+        return max(0.01, score)
+    return score
 
 
 def global_plausibility(features) -> float | None:
@@ -143,6 +146,20 @@ def update_security_state(
 
     threshold = adaptive_threshold if adaptive_threshold is not None else TRUST_THRESHOLD
 
+    if session.get("step_up_flagged"):
+        # Failed typing-signature checks hand the decision to a proctor: passive
+        # windows neither auto-lock a struggling genuine student nor clear the flag.
+        if ewma < threshold:
+            low_trust_count += 1
+            high_trust_count = 0
+        else:
+            high_trust_count += 1
+            low_trust_count = 0
+        session["security_state"] = "HIGH_RISK"
+        session["low_trust_count"] = low_trust_count
+        session["high_trust_count"] = high_trust_count
+        return "HIGH_RISK"
+
     if ewma < threshold:
         low_trust_count += 1
         high_trust_count = 0
@@ -183,8 +200,8 @@ def update_security_state(
 def is_step_up_required(session: dict) -> bool:
     """
     Returns True if current security state requires Step-Up Re-Authentication challenge
-    before de-escalating or escalating further.
+    before de-escalating or escalating further (unless already flagged for proctor review).
     """
     state = session.get("security_state", "NORMAL")
     step_up_done = session.get("step_up_completed", False)
-    return state in ("SUSPICIOUS", "HIGH_RISK") and not step_up_done
+    return state in ("SUSPICIOUS", "HIGH_RISK") and not step_up_done and not session.get("step_up_flagged", False)

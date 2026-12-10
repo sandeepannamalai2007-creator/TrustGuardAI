@@ -83,6 +83,7 @@ def create_session(
     ttl_seconds: int | None = None,
     security_state: str = "NORMAL",
     low_trust_count: int = 0,
+    step_up_flagged: bool = False,
 ):
     session_id = str(uuid.uuid4())
     session = {
@@ -95,6 +96,7 @@ def create_session(
         "security_state": security_state,
         "low_trust_count": int(low_trust_count),
         "high_trust_count": 0,
+        "step_up_flagged": bool(step_up_flagged),
         "ttl_seconds": int(ttl_seconds or TTL_SECONDS),
     }
     # One-time nonce the first monitoring window must carry (see timing_window).
