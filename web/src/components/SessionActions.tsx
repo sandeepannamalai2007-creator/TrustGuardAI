@@ -47,7 +47,8 @@ export function SessionActions({ detail, onChanged, showNotice = true }: { detai
 
   async function run(action: Action, pin: string) {
     if (action === "lock") return api.lockSession(sid!, pin);
-    if (action === "unlock") return api.unlockSession(sid!, pin);
+    // "Clear flag" and "Unlock" both reset the session server-side (POST /session/override/unlock).
+    if (action === "unlock" || action === "clear-flag") return api.unlockSession(sid!, pin);
     return api.unlockAccount(detail.user_id, pin);
   }
 

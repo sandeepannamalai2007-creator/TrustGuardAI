@@ -18,3 +18,12 @@ services:
         generateValue: true
       - key: TRUSTGUARD_ADMIN_PIN
         sync: false   # Render asks you for this when you create the service
+      # Real visitor IPs (rate limits, admin-PIN lockout, audit log). Requests reach the
+      # container only through Render's internal proxies (private addresses), and
+      # Cloudflare in front of Render sets True-Client-IP, which clients can't forge.
+      # Without these, every visitor shares the proxy's IP and one person's wrong PINs
+      # would lock everyone out.
+      - key: TRUSTED_PROXIES
+        value: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1
+      - key: TRUSTGUARD_CLIENT_IP_HEADER
+        value: True-Client-IP

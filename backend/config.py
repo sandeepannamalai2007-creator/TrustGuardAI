@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_ADMIN_OVERRIDE: str = "10/minute"
     RATE_LIMIT_EXPORT: str = "5/minute"
     TRUSTED_PROXIES: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
+    # Header a trusted edge proxy sets to the real client IP and clients can't spoof
+    # (Render/Cloudflare: True-Client-IP). Empty = use X-Forwarded-For (rightmost untrusted hop).
+    CLIENT_IP_HEADER: str = os.environ.get("TRUSTGUARD_CLIENT_IP_HEADER", "")
     ENABLE_HTTPS_REDIRECT: bool = os.environ.get("ENABLE_HTTPS_REDIRECT", "false").lower() == "true"
     # Explicit opt-out for production-mode runs without TLS (local Docker smoke tests,
     # or TLS terminated by a reverse proxy in front of the container).
