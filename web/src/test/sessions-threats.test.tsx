@@ -99,6 +99,25 @@ describe("sessions", () => {
     expect(posts.at(-1)?.body).toEqual({ session_id: ravi.session_id, admin_pin: "1234" });
   });
 
+  it("clears a flagged session through the session unlock endpoint, not the account one", async () => {
+    const posts: { url: string; body: Record<string, string> }[] = [];
+    api((url, init) => {
+      if (url.startsWith("/session/override/") || url.startsWith("/admin/accounts/")) {
+        posts.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+        if (url === "/session/override/unlock") return { status: 200, body: { status: "unlocked" } };
+        return { status: 404, body: { detail: "Not Found" } };
+      }
+    });
+    renderAt(`/sessions?session=${ravi.session_id}`);
+    const panel = await screen.findByRole("region", { name: "Selected session" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Clear flag" }));
+    const dialog = screen.getByRole("dialog", { name: "Clear flag for this session?" });
+    await userEvent.type(within(dialog).getByLabelText("Admin PIN"), "1234");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Clear flag" }));
+    expect(await screen.findByText("Flag cleared. The session is back to Normal.")).toBeInTheDocument();
+    expect(posts).toEqual([{ url: "/session/override/unlock", body: { session_id: ravi.session_id, admin_pin: "1234" } }]);
+  });
+
   it("explains an empty list", async () => {
     mockApi((url) => (url.startsWith("/admin/sessions?") ? { status: 200, body: [] } : url.startsWith("/admin/threats") ? { status: 200, body: [] } : common(url)));
     renderAt("/sessions");

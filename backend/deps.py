@@ -3,11 +3,13 @@ import hmac
 
 from config import settings
 from fastapi import HTTPException, Request
+from rate_limit import resolve_client_ip
 from session_manager import get_session
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "127.0.0.1"
+    """Real client IP (forwarded headers honoured only from trusted proxies)."""
+    return resolve_client_ip(request)
 
 
 def get_owned_session(session_id: str, token_payload: dict) -> dict:

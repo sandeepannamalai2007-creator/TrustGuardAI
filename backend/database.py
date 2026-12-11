@@ -12,6 +12,10 @@ SQLite_DB_PATH = os.environ.get("TRUSTGUARD_SQLITE_PATH") or os.path.abspath(os.
 # Fetch Database URL from Environment Variable (e.g. set in production)
 # Fallback to local SQLite if not configured
 DATABASE_URL = os.environ.get("DATABASE_URL")
+# A sqlite:/// DATABASE_URL picks the SQLite file, exactly as alembic/env.py reads it,
+# so migrations and the app always open the same database.
+if DATABASE_URL and DATABASE_URL.startswith("sqlite:///"):
+    SQLite_DB_PATH = os.path.abspath(DATABASE_URL[len("sqlite:///"):])
 IS_PRODUCTION = os.environ.get("TRUSTGUARD_ENV", "development").lower() == "production"
 
 engine = None
